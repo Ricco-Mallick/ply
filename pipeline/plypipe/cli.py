@@ -196,8 +196,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "training views, fold it into the splats, and train on for STEPS with no appearance model, so the viewer "
                         "shows the photos' brightness (A/B option; 0 folds without the steps)")
     g.add_argument("--random-bkgd", action="store_true", help="random training backgrounds: no see-through splats")
-    g.add_argument("--scale-mcmc", action="store_true",
-                   help="scale gsplat's MCMC noise and scale_reg to the room size (A/B: no gain measured on Dr Johnson)")
+    g.add_argument("--no-scale-mcmc", dest="scale_mcmc", action="store_false", default=True,
+                   help="leave MCMC's position noise and scale regulariser at gsplat's values for a normalised world. By default they follow the median camera distance: training runs in metres, and unscaled noise is that distance squared too strong (a 5 m classroom block: 25x, which scattered and faded 99%% of the splats over a 15k-step run, 9.8 dB held-out)")
+    g.add_argument("--scale-mcmc", dest="scale_mcmc", action="store_true", help=argparse.SUPPRESS)  # the old opt-in, now the default
     g.add_argument("--antialiased", dest="antialiased", action="store_true", default=True,
                    help="antialias the splats while training (on by default; --no-antialias turns it off)")
     g.add_argument("--no-antialias", dest="no_antialias", action="store_true",
