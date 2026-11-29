@@ -47,6 +47,8 @@ GATE_MEDIAN_M = 0.05
 GATE_SHARE = 0.5
 GATE_INSIDE_SHARE = 0.25
 MAX_TILT = 5.0
+MAX_TILT_GOOD_FIT = 10.0  # a ceiling- or floor-only piece levels itself badly; a tight scan fit vouches for it
+GOOD_FIT_MEDIAN_M, GOOD_FIT_SHARE = 0.03, 0.6
 AMBIG_COST = 1.2            # a different pose whose mean distance (capped at 10 cm) is within 20 % of the best
 AMBIG_MOVE_M = 0.3          # different pose: cameras moved by more than this (median)
 MANIFEST = "pieces.json"
@@ -302,7 +304,8 @@ def register_piece(video: np.ndarray, centres: np.ndarray, scan: np.ndarray, sca
             why.append(f"{fit['within5cm']:.0%} within 5 cm < {GATE_SHARE:.0%}")
         if not (scales[0] * 0.9 <= fit["scale"] <= scales[1] * 1.1):
             why.append(f"scale {fit['scale']:.3f} outside {scales[0]}-{scales[1]}")
-        if fit["tiltDeg"] > MAX_TILT:
+        good_fit = fit["medianM"] <= GOOD_FIT_MEDIAN_M and fit["within5cm"] >= GOOD_FIT_SHARE
+        if fit["tiltDeg"] > (MAX_TILT_GOOD_FIT if good_fit else MAX_TILT):
             why.append(f"tilted {fit['tiltDeg']:.1f} deg")
         if not (floor_y + 0.1 < cy < ceil_y):
             why.append(f"cameras at {cy:.2f} m, outside the room's height")

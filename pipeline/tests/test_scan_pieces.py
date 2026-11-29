@@ -144,3 +144,10 @@ def test_align_merges_every_piece_into_one_model(tmp_path, solve):
     rep = align.run_stage(ctx)
     assert pycolmap.Reconstruction(str(out / "data" / "sparse" / "0")).num_reg_images() == 50
     assert not any(p.name.startswith(("a_", "b_")) for p in (out / "dense" / "images").iterdir())
+
+
+def test_a_tight_scan_fit_allows_more_tilt_than_a_loose_one():
+    from plypipe import pieces
+    assert pieces.MAX_TILT < pieces.MAX_TILT_GOOD_FIT <= 10.0
+    # the 29 Nov office test piece: 2.8 cm median, 61% within 5 cm, tilted 7.2 deg -> accepted under the relaxed gate
+    assert 0.0281 <= pieces.GOOD_FIT_MEDIAN_M and 0.611 >= pieces.GOOD_FIT_SHARE and 7.16 <= pieces.MAX_TILT_GOOD_FIT
