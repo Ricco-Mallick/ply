@@ -100,6 +100,9 @@ def build_parser() -> argparse.ArgumentParser:
     g = r.add_argument_group("laser scan of the same space (route 8c, see plypipe.scan)")
     g.add_argument("--scan", help="the scan's points (.npz from scripts/lidar/inspect_e57.py, or a coloured .ply), a path or hf:<key>: "
                                   "the video is registered onto it, trained against its depth and started from its points")
+    g.add_argument("--no-scan-merge", action="store_true",
+                   help="with --scan, train on the largest camera solve only: do not register the other models of a split "
+                        "solve onto the scan and merge them in (plypipe.pieces)")
     g = r.add_argument_group("people (SAM 3 masks, see plypipe.people)")
     g.add_argument("--no-people-mask", action="store_true", help="train on whole frames: do not look for people")
     g.add_argument("--people-threshold", type=float, default=0.4, help="SAM 3 score for a person")

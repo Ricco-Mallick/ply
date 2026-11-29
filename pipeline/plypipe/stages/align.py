@@ -45,37 +45,38 @@ def run_stage(ctx: Ctx) -> dict:
     pts = model.xyz[good] if good.sum() >= 200 else model.xyz
     if np.linalg.norm(ups.mean(axis=0)) < 0.3:
         ctx.log.emit("align", "warn", "camera up vectors disagree (rotated video?); floor guess may be poor")
-    up_guess, gravity_from = geometry.gravity_guess(ups, fwds)
     height_cam = ctx.opt("height_cam", 1.45)
     ar = _ar_transform(ctx, model, centers, pts)
     if ar:
         T, info, plane = ar
     else:
-        plane = geometry.ransac_floor(pts, centers, up_guess, max_tilt_deg=float(ctx.opt("max_tilt_deg", 25.0)))
-        # A drone walk sees little floor: RANSAC can latch onto a tilted surface (pews, a slope) and then the whole
-        # room is rotated, which tips half of it below y=0. Trust gravity instead when the fit is weak or far off it.
-        ratio = float(plane.inliers.mean()) if plane.inliers.size else 0.0
-        dev = float(np.degrees(np.arccos(np.clip(plane.normal @ (up_guess / (np.linalg.norm(up_guess) or 1)), -1, 1))))
-        if ratio < 0.05 or dev > 12.0:
-            g = up_guess / (np.linalg.norm(up_guess) or 1.0)
-            h = pts @ g
-            floor_h = float(np.percentile(h, 3.0))  # lowest few percent: the floor under the widest spread of points
-            inl = np.abs(h - floor_h) < 0.12
-            plane = geometry.Plane(normal=g, offset=floor_h, inliers=inl, tilt_deg=0.0)
-            ctx.log.emit("align", "warn", f"floor plane looked wrong (support {ratio:.1%}, {dev:.0f} deg off gravity); "
-                                          f"levelled from the cameras' gravity instead")
-        T, info = geometry.similarity_to_scene(plane, pts, centers, cam_height_m=float(height_cam) if height_cam else None)
-        info["floorPlane"] = "gravity" if float(info.get("floorTiltDeg", 0)) == 0.0 else "ransac"
-        info["gravityFrom"] = gravity_from
+        T, info, plane = level(ctx, pts, centers, ups, fwds, height_cam)
 
     T, info, extra = _scale_source(ctx, model, T, info)
     aligned = colmap_txt.transformed(model, T)
+    from plypipe import pieces as pieces_mod
     from plypipe import scan as scan_mod
     for stale in ("scandepth.json", "scan/init.npz", "scan-fit.png"):  # a re-run whose scan fit fails must not keep the last one's
         (ctx.out / stale).unlink(missing_ok=True)
+    pieces_mod.clear_previous(ctx)  # frames an earlier scan merge added to dense/images
     T, info, scan_rep = scan_mod.fuse(ctx, aligned, T, info, good)  # --scan: register onto the laser scan (route 8c)
     if scan_rep and scan_rep.get("used"):
         aligned = colmap_txt.transformed(model, T)
+    if scan_rep is not None and not ctx.opt("no_scan_merge"):
+        # every other piece of a split solve onto the scan too, merged with this one into one model (plypipe.pieces)
+        if scan_rep.get("used"):
+            try:
+                merged, prep = pieces_mod.run(ctx, model, aligned, lambda msg, **kw: ctx.log.emit("align", "progress", msg, **kw))
+            except Exception as e:
+                ctx.log.emit("align", "warn", f"scan merge skipped: {type(e).__name__}: {str(e)[:300]}")
+                merged, prep = None, {"mergeRefused": f"{type(e).__name__}: {str(e)[:300]}"}
+            if merged is not None:
+                ctx.log.emit("align", "progress", f"scan merge: {len(merged.images)} views in one model "
+                             f"({len(aligned.images)} from the main solve)")
+                aligned = merged
+        else:
+            prep = {"mergeRefused": "the main model did not register on the scan"}
+        scan_rep["merge"] = prep
     try:  # measured shell: wall segments through the mid-height band, drawn as an editable layer in the viewer
         from plypipe import shell as shell_mod
         ceiling = float(np.percentile(aligned.xyz[:, 1], 98.0))
@@ -103,10 +104,12 @@ def run_stage(ctx: Ctx) -> dict:
         (ctx.out / "scan").mkdir(exist_ok=True)
         (ctx.out / "scan" / "registration.json").write_text(json.dumps(scan_rep, indent=1, default=float))
         summary = {k: scan_rep.get(k) for k in ("used", "refused", "medianM", "within5cm", "scale", "inside", "insideShare", "ambiguous")}
+        summary.update(scan_rep.get("merge") or {})  # pieces, registeredMain, registeredMerged, images
         if scan_rep.get("used"):
             summary["depth"] = {k: v for k, v in scan_mod.fuse_outputs(ctx, aligned, scan_rep).items() if k != "refused"}
         extra["scan"] = {k: v for k, v in summary.items() if v is not None}
     c2, _, f2 = aligned.cameras()
+    good = (aligned.track_len >= 3) & (aligned.error < float(ctx.opt("max_reproj_px", 2.0)))  # aligned may be the merged model
     p2 = aligned.xyz[good] if good.sum() >= 200 else aligned.xyz
     floor_res = np.abs(p2[np.abs(p2[:, 1]) < 0.15][:, 1])
     step = max(1, len(c2) // 200)
@@ -146,6 +149,33 @@ def run_stage(ctx: Ctx) -> dict:
             "floorResidualMedianM": float(np.median(floor_res)) if floor_res.size else None,
             "bounds": scene["bounds"], **({"gravityFrom": info["gravityFrom"]} if "gravityFrom" in info else {}),
             **({"ar": info["ar"]} if "ar" in info else {}), **extra}
+
+
+def level(ctx: Ctx | None, pts: np.ndarray, centers: np.ndarray, ups: np.ndarray, fwds: np.ndarray,
+          height_cam) -> tuple[np.ndarray, dict, geometry.Plane]:
+    """Steps 1, 2 and 4 of the module docstring for one camera solve: gravity guess, floor plane (gravity when the
+    plane looks wrong), similarity to the scene frame. ctx carries the log and options (None: defaults, quiet);
+    plypipe.pieces levels every other piece of a split solve the same way."""
+    up_guess, gravity_from = geometry.gravity_guess(ups, fwds)
+    max_tilt = float(ctx.opt("max_tilt_deg", 25.0)) if ctx else 25.0
+    plane = geometry.ransac_floor(pts, centers, up_guess, max_tilt_deg=max_tilt)
+    # A drone walk sees little floor: RANSAC can latch onto a tilted surface (pews, a slope) and then the whole
+    # room is rotated, which tips half of it below y=0. Trust gravity instead when the fit is weak or far off it.
+    ratio = float(plane.inliers.mean()) if plane.inliers.size else 0.0
+    dev = float(np.degrees(np.arccos(np.clip(plane.normal @ (up_guess / (np.linalg.norm(up_guess) or 1)), -1, 1))))
+    if ratio < 0.05 or dev > 12.0:
+        g = up_guess / (np.linalg.norm(up_guess) or 1.0)
+        h = pts @ g
+        floor_h = float(np.percentile(h, 3.0))  # lowest few percent: the floor under the widest spread of points
+        inl = np.abs(h - floor_h) < 0.12
+        plane = geometry.Plane(normal=g, offset=floor_h, inliers=inl, tilt_deg=0.0)
+        if ctx:
+            ctx.log.emit("align", "warn", f"floor plane looked wrong (support {ratio:.1%}, {dev:.0f} deg off gravity); "
+                                          f"levelled from the cameras' gravity instead")
+    T, info = geometry.similarity_to_scene(plane, pts, centers, cam_height_m=float(height_cam) if height_cam else None)
+    info["floorPlane"] = "gravity" if float(info.get("floorTiltDeg", 0)) == 0.0 else "ransac"
+    info["gravityFrom"] = gravity_from
+    return T, info, plane
 
 
 def _scale_source(ctx: Ctx, model, T: np.ndarray, info: dict) -> tuple[np.ndarray, dict, dict]:
