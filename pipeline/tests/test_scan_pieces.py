@@ -60,7 +60,7 @@ def test_pieces_register_onto_the_scan_and_a_blank_ceiling_is_refused(solve):
         T_lev, info = pieces.level(m, 1.45, ref)
         lev = colmap_txt.transformed(m, T_lev)
         c, _, _ = lev.cameras()
-        scales = pieces.SCALES_LEVELLED if info["scaleSource"] == "camera-height-prior" else pieces.SCALES_PRIOR
+        scales = pieces.scale_range(info)
         T, rep = pieces.register_piece(pieces.good_points(lev), c, solve["room"], scales)
         out[k] = (T, rep, T_lev, info)
     for k in ("a", "b"):

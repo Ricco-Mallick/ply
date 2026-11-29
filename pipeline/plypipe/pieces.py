@@ -176,11 +176,17 @@ def level(model, height_cam: float, ref_distance: float | None) -> tuple[np.ndar
         T = np.diag([g, g, g, 1.0]) @ T
         info = {**info, "scale": info["scale"] * g, "scaleSource": "view-distance"}
     elif ref_distance:  # a floor was found, but is its scale believable? (a table top taken for the floor)
+        # the view-distance prior is rough (a close-up clip sits nearer its walls than the main walk): it only widens
+        # the scale search, it does not replace the camera-height scale
         g = ref_distance / max(view_distance(colmap_txt.transformed(model, T)), 1e-9)
         if not (SCALES_LEVELLED[0] < g < SCALES_LEVELLED[1]):
-            T = np.diag([g, g, g, 1.0]) @ T
-            info = {**info, "scale": info["scale"] * g, "scaleSource": "view-distance"}
+            info = {**info, "scaleDoubt": round(float(g), 3)}
     return T, info
+
+
+def scale_range(info: dict) -> tuple:
+    """The scale search around a levelled piece: narrow on a believable camera-height scale, wide otherwise."""
+    return SCALES_LEVELLED if info["scaleSource"] == "camera-height-prior" and "scaleDoubt" not in info else SCALES_PRIOR
 
 
 # ---- 3. register ---------------------------------------------------------------------------------------------------
@@ -393,13 +399,13 @@ def run(ctx, main_model, aligned_main, log=None) -> tuple[colmap_txt.Model | Non
             T_lev, info = level(m, height_cam, ref)
             lev = colmap_txt.transformed(m, T_lev)
             c, _, _ = lev.cameras()
-            scales = SCALES_LEVELLED if info["scaleSource"] == "camera-height-prior" else SCALES_PRIOR
+            scales = scale_range(info)
             emit(f"piece {e['dir']}: {len(m.images)} views, {m.num_points} points, levelled by {info['scaleSource']}")
             Treg, rep = register_piece(good_points(lev), c, sc, scales, tree=tree, log=emit)
         except Exception as ex:  # one bad piece must not cost the others
             report.append({**row, "used": False, "refused": f"{type(ex).__name__}: {str(ex)[:200]}"})
             continue
-        r = {**row, "used": Treg is not None, "levelledBy": info["scaleSource"],
+        r = {**row, "used": Treg is not None, "levelledBy": info["scaleSource"], **({"scaleDoubt": info["scaleDoubt"]} if "scaleDoubt" in info else {}),
              **{k: rep.get(k) for k in ("medianM", "within5cm", "insideShare", "scale", "tiltDeg", "cameraY", "seconds")},
              **({"ambiguous": True} if rep.get("ambiguous") else {}), **({"refused": rep["refused"]} if "refused" in rep else {})}
         if Treg is not None:
