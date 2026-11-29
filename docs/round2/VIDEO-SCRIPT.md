@@ -1,150 +1,130 @@
-# Round 2 demo video: shot list and words
+# Round 2 narrated video: `walkthrough_video_<TeamID>.mp4`
 
-Target 3:45, hard limits 3:00 to 5:00. 1920 x 1080, 30 fps, one browser window, cursor visible, notifications off.
-Spoken by the owner in his own voice: record it yourself, in one or two takes per line, and do not use a synthetic
-voice. The organisers asked for this explicitly, and a synthetic read is the first thing a judge notices.
+Target **4:30**, hard limits 3:00 to 5:00. 1920 × 1080, 30 fps. Your own voice, recorded by you: no AI or text-to-speech
+voice anywhere, the rules eliminate for it. The organisers' README asks for two halves, and this follows it:
 
-The order below is the order the brief asks for: the space being captured on a phone, the twin in the browser, places
-tagged live, a search that finds a place, a route drawn on the plan, and the camera walking that route. Narration
-covers the technical approach in shots 3 and 4 and the walkthrough in shots 5 to 7, which is the other thing the brief
-asks for.
+1. **Approach**: the capture SOP on the phone, the reconstruction pipeline, the tools used, our own contribution.
+2. **Final 3D model** in the live web app: WASD + mouse walkthrough across all rooms, minimap position, clicking a place
+   to see its label, search, and the obstacle-avoiding path.
+
+Every number in `[[double brackets]]` comes from tonight's runs. Fill it from that twin's `report.json` before recording,
+and read it off a sheet: do not recall numbers on camera.
 
 ## Before you record
 
 | # | What |
 |---|---|
-| 1 | **Capture footage, 10 s.** A 10 second cut from the real chapel clip (`DJI_20260912135353_0051_D.MP4`), or someone filming you holding the phone and walking. It must be the actual capture, not a re-enactment of one. |
-| 2 | **Twin preloaded.** `https://ricco.codes/ply/walk.html?scene=https%3A%2F%2Fply-api.ricco-ply.workers.dev%2Fv1%2Fscenes%2Fchapel-q1b-1%2Fscene.json`. Load it once, wait for the splat to settle, then reload the page before the take so the first frame is not a blur. |
-| 3 | **A second tab with the same twin** for the route shot, already walked once so the router has run. |
-| 4 | **Tabs in this order:** twin, the twin again with the map opened large, the capture guide at `/ply/guide.html`, `ab.html` (the two twins side by side) in case a comparison is wanted. |
-| 5 | **Search term.** `altar` is a place in this twin and it sits at the far end, so the route is worth watching. Rehearse it once; do not type it live for the first time. |
-| 6 | **Camera and audio.** Phone on a tripod or a laptop mic close to you, quiet room, no fan. Record picture and voice separately if you can, so a cough costs one line and not the take. |
-| 7 | **Screen.** 100% browser zoom, bookmarks bar hidden, do not disturb on, cursor still except when clicking. |
-| 8 | **A copy of the numbers** in front of you: 1,223 poses, 0.58 px, 15,000 steps, 281 places, 38.6 MB twin, 20.4 MB phone file. Read them, do not recall them. |
+| 1 | **Capture clips.** 8 to 10 s from the raw classroom clips (`R01…` in `raw_capture/`), straight from the camera, not re-enacted. |
+| 2 | **Classroom twin loaded** in `ricco.codes/ply/walk.html?scene=…/[[classroom job id]]/scene.json`. Load once, wait for the splat to settle, reload before the take so the first frame is sharp. |
+| 3 | **Office twin** in a second tab, same treatment. |
+| 4 | **Search term rehearsed.** Pick a place in the classroom twin that sits in a *different room* from where you stand, so the route crosses a doorway: `[[place name]]`. |
+| 5 | **Audio.** Laptop or phone mic close to you, quiet room, fan off. Record voice separately from the screen if you can: a cough then costs one line, not the take. |
+| 6 | **Screen.** 100% zoom, bookmarks bar hidden, do-not-disturb on, cursor still except when clicking. |
 
-## Shots
+## Part 1: approach (0:00 to 2:00)
 
-### 1. 0:00 to 0:12. The space, being captured on a phone
+### 1. 0:00 to 0:15, who and what
 
-Picture: the 10 second capture cut, handheld, the chapel aisle and pews going past. Then a 2 second freeze on one frame
-with the A4 marker visible.
+Picture: 8 s of a raw classroom clip, then a hard cut to the twin, standing still in the first room.
 
-> "This is a chapel in Bombay, filmed on a phone, one walk, eight clips. No scanner, no floor plan, no laser. That is
-> the whole input. Everything you are about to see comes out of this footage."
+> "We're team Ply. This is our college's classroom block, filmed by walking through it once with a handheld camera.
+> And this is the same block, as a 3D twin you can walk in a browser. Everything you'll see came out of that footage."
 
-Say it flat and slow. No music under the first shot, or a quiet room tone only.
+### 2. 0:15 to 0:50, capture SOP
 
-### 2. 0:12 to 0:30. What Ply is
+Picture: two or three raw-capture frames side by side (a doorway, a corner sweep, the ceiling), then the SOP page.
 
-Picture: cut to the twin in the browser, standing in the aisle, and hold still.
+> "The capture follows a fixed routine, written up as our SOP. Exposure and focus locked, 4K, lights on, walking slowly
+> at chest height. Every room gets a loop along its walls with the camera pointed slightly inward, then a slow sweep of
+> each corner. We cross each doorway on camera without stopping, so the next room overlaps the last one. That overlap
+> is what lets [[N]] separate clips solve as one building instead of [[N]] islands. One clip per room, logged in
+> capture_log.csv."
 
-> "Ply turns that walk into a twin you can walk around in a browser, with the things in it labelled, a search over
-> those labels, and a route to any of them that goes around the furniture. This round is about those three: places,
-> search, routing."
+### 3. 0:50 to 1:35, the pipeline
 
-### 3. 0:30 to 1:05. The pipeline, in numbers
+Picture: the pipeline diagram from the abstract, then the job's status page with the stages ticking, then back to the twin.
 
-Picture: screen capture of `report.json` scrolling, or a simple slide of the stage list, then back to the twin.
+> "Here's what happens to the video. First, frames: it measures how fast I walked and keeps the sharpest frame every
+> fraction of a second: [[frames]] frames from [[clips]] clips. Then structure from motion with COLMAP: it solves where
+> the camera was for [[registered]] of them, at [[px]] pixels of error. It finds the floor, levels the model, and gets
+> real-world scale from the height I held the camera at. Then it builds a walking grid at ten centimetres, finds the
+> objects with SAM 3, and trains a Gaussian splat with gsplat. The classroom took [[hours]] hours on one free T4 GPU."
 
-> "Here is what happens to the video. It keeps the sharpest frame every four tenths of a second: twelve hundred and
-> thirty six frames from eight clips. Structure from motion solves the camera for twelve twenty three of them, at about
-> half a pixel of reprojection error. It takes gravity from the phone, fits the floor, and scales the room from the
-> height I held the phone at, one point four five metres. Then it builds a walking grid at ten centimetres, labels the
-> objects with SAM 3, and trains the splat for fifteen thousand steps on one GPU, which billed ninety two cents."
+If you show the office here too, add one line:
 
-Point at the numbers on screen as you say them. If the on-screen text does not match a number, fix the screen, not the
-sentence.
+> "For the office we also had a laser scan of the same room. The video is registered onto the scan, so the twin gets
+> the scanner's geometry and the camera's colour, and it's one model, not two."
 
-### 4. 1:05 to 1:30. The twin, in the browser
+### 4. 1:35 to 2:00, tools and what's ours
 
-Picture: walk forward down the aisle with W, turn with the mouse, then click the minimap so it opens large.
+Picture: the attribution table, then the repo on GitHub.
 
-> "This is the twin. Thirty eight megabytes, twenty on a phone, and it is streaming, so it opens on a laptop without a
-> plugin or an install. I walk it like a game. That map in the corner is not a drawing someone made: it is a picture of
-> the twin from above, cut at one point eight metres, and the grid underneath it is the one the router plans on."
+> "The heavy lifting uses open-source tools that allow commercial use: COLMAP, gsplat, SAM 3, three.js, the Spark splat
+> renderer and Recast for navigation. Credits are in the README. What we wrote is everything around them: the capture
+> guide, the frame picker, the floor and scale fitting, the walking grid, the places and search, the route planner,
+> the whole web app, and the worker system that runs all of this on free GPUs and never loses a camera solve when one
+> crashes."
 
-### 5. 1:30 to 2:05. Places, tagged
+## Part 2: the twin (2:00 to 4:15)
 
-Picture: press `Ctrl`+`K` to open the palette, close it, then let the pins show. Hover two: a door and a pew. Open the "Found
-by AI" group so the class and the percentage are readable.
+### 5. 2:00 to 2:45, walking every room
 
-> "Two hundred and eighty one places in this room, found automatically. Each one has a class, a position and a
-> confidence, and the confidence is on the row as I hover it, so you can see what the detector was sure about and what
-> it was not. The ones worth pinning, doors, stairs, the altar, stained glass, show as pins as soon as the twin loads.
-> The rest are searchable but stay out of the way, because two hundred and eighty one floating labels is a mess."
+Picture: walk with W and the mouse from the first room, through a doorway, into the next, and on through every room.
+Keep the minimap visible in the corner.
 
-Then, if the design lab is being shown:
+> "This is the twin, in the browser, no install. I walk with W A S D and look with the mouse, like a game. The map in
+> the corner is the building from above, and the dot is me: watch it move as I go through this door into the next
+> classroom. [[N]] rooms, [[area]] square metres, all from one walk."
 
-> "And a person can overrule it. This is the review list: tick the ones that are right, dismiss the ones that are not,
-> and the twin keeps the difference."
+Walk every room once, even briefly: the rules ask for complete rooms, and the judges check.
 
-Say the last line only while the review list is on screen. It runs on the demo capture, not on the chapel, so do not
-imply the chapel's places were edited by hand in this take.
+Then, still walking, one honest line about the look:
 
-### 6. 2:05 to 2:35. Search finds a place
+> "You'll notice it's soft up close. We didn't get GPU credits from the organisers this round, so this was trained on
+> a budget: free Kaggle GPUs and a few dollars of our own cloud credit, about a fifth of the training a building this
+> size normally gets. The layout, the places and the routes don't depend on that. With a proper GPU budget, the same
+> pipeline gives a much sharper twin."
 
-Picture: `Ctrl`+`K`, type `alt` slowly, arrow down, Enter. The route card appears.
+### 6. 2:45 to 3:15, places
 
-> "I want the altar. I type three letters, it is the first hit, and the card gives me the distance and the turns. There
-> is no cloud call here: the place list ships with the twin, about seventy kilobytes, and the search is a filter over
-> it, so it works on a bad connection and it answers instantly."
+Picture: hover or click two places (a door, a desk or board), so the label card shows the class and the confidence.
 
-Read the distance off the card as it appears. Do not guess it.
+> "The places come from the footage too. SAM 3 finds doors, boards, desks and so on, and each one becomes a place
+> with a name, a position and a confidence. Click one and it tells you what it is. [[places]] places in this twin."
 
-### 7. 2:35 to 3:20. The route on the map, then walking it
+### 7. 3:15 to 4:00, search and the route
 
-Picture: the enlarged map with the route drawn on it, hold 4 seconds so the line around the pews is visible. Back to the
-walkthrough, press "Take me there", and let the camera walk 8 to 10 seconds.
+Picture: `Ctrl`+`K`, type the first letters of `[[place name]]` slowly, Enter. Hold on the map with the route drawn for
+4 s, then press "Take me there" and let the camera walk.
 
-> "Here is the route on the plan. It is A star on that ten centimetre grid, and the walker is a circle twenty two
-> centimetres across, so the route keeps that much clear of every wall and every pew. Watch the line: it does not cut
-> across the pews, it takes the aisle and bends where the aisle bends. Unknown cells count as blocked, so it will not
-> send me through a wall it never saw, even if that means a longer way round."
-
-Then, while the camera walks:
-
-> "Take me there, and it walks the route itself. I can take over with W A S D at any point, and if I wander off it
+> "Say I want the [[place name]], in the other room. I search, it's the first hit, and the route appears on the map.
+> It's A star on that ten-centimetre grid, keeping a body's width clear of every wall and desk. Watch it: it goes
+> through the doorway, not through the wall. Take me there, and it walks the route. I can take over at any time and it
 > replans from where I am."
 
-Say "it does not cut across the pews" only if the drawn line visibly avoids them in the take. If it clips a corner,
-that is a bug worth showing and worth fixing before the video, not worth narrating around.
+Say "goes through the doorway, not through the wall" only if the drawn line visibly does in the take.
 
-### 8. 3:20 to 3:45. What is not finished, and close
+### 8. 4:00 to 4:15, close
 
-Picture: back to the wide aisle view, then the end card with the links.
+Picture: wide view of the twin, then an end card with the live link.
 
-> "What is not finished: you cannot add your own place to a twin yet, by clicking and naming it. That is next. The mesh
-> is not good enough to ship, and one twin is one space, so a building of rooms and floors is still separate twins. The
-> capture is a walk of a few minutes, the twin takes about ninety minutes of machine time, and a run bills under a
-> dollar. Links are in the master document."
-
-End card, 4 seconds, no voice: `ricco.codes/ply`, the repo, and the master links PDF.
+> "One walk with a camera in, a twin you can search and navigate out. It's live at ricco.codes slash ply, and the code,
+> the abstract and the raw footage are all in our submission. Thanks."
 
 ## Timing
 
-| Shot | Length | Words | What it has to show |
-|---|---:|---:|---|
-| 1 Capture | 12 s | 32 | real footage, phone in hand |
-| 2 What Ply is | 18 s | 45 | the twin, still |
-| 3 Pipeline | 35 s | 96 | numbers on screen |
-| 4 Twin | 25 s | 63 | walking, and the plan |
-| 5 Places | 35 s | 92 | pins, classes, confidences |
-| 6 Search | 30 s | 76 | typing, first hit, route card |
-| 7 Route | 45 s | 108 | route on the map, then the walk |
-| 8 Close | 25 s | 65 | limits, then the end card |
-| **Total** | **3:45** | **577** | |
+| Shot | Length | Must show |
+|---|---:|---|
+| 1 Who and what | 15 s | raw footage, then the twin |
+| 2 Capture SOP | 35 s | raw frames, SOP |
+| 3 Pipeline | 45 s | diagram, stage status |
+| 4 Tools and ours | 25 s | attribution, repo |
+| 5 Walk every room | 60 s | WASD, mouse, minimap dot, every room, the GPU-budget line |
+| 6 Places | 30 s | click a place, label shows |
+| 7 Search and route | 45 s | search hit, route on map, the walk |
+| 8 Close | 15 s | live link |
+| **Total** | **4:30** | |
 
-577 words in 3 minutes 41 seconds of speech is about 156 words a minute, which is a normal talking pace. If the take
-runs long, cut shot 3 by ten seconds before touching shot 7: the route is the thing this round is judged on.
-
-## If free-form tagging lands before 30 November
-
-The version above shows what exists today: labels from the labelling stage, pins, and a person accepting or dismissing
-a detection. If clicking the twin and naming a place is in the build by the deadline, replace shots 5 and 6 with it and
-change two lines:
-
-- Shot 5 becomes: "I click the bench, type 'choir bench', and it is a place now. Two taps and a name. It stays with the
-  twin, so the next person who opens it can search for it."
-- Shot 6 keeps its words but drops "about seventy kilobytes" if the place list is now written back to the scene.
-
-Record the new shot first, in the same room and the same light, so the two halves match.
+At a normal talking pace (about 150 words a minute) the words fit in about 3:40, which leaves room for the walking
+shots to breathe. If a take runs past 5:00, cut shot 3 first, never shot 7: search and routing are what this round
+is judged on.
