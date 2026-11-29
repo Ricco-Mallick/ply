@@ -213,7 +213,10 @@ def run_stage(ctx: Ctx) -> dict:
         if spread["maxOverMedian"] > 60:  # sfm drops such views; a model from elsewhere may still carry one
             raise RuntimeError(f"a camera sits {spread['maxOverMedian']:.0f}x the median camera distance from the others: "
                                "gsplat would size its learning rates from it and diverge. Re-run sfm (--force sfm).")
-        if ctx.opt("scale_mcmc"):  # opt-in: 29.02 vs 28.94 dB unscaled/scaled on Dr Johnson (quick, 9 held-out views)
+        # on by default since 30 Nov 2026: unscaled, the classroom block (median camera distance 5 m) scattered and faded its
+        # splats over 15k steps (9.8 dB held-out); scaled, the same 5k-step A/B scored 20.1 vs 19.4 dB with 96% vs 86% of splats
+        # inside the building (Dr Johnson, a small room: 29.02 vs 28.94 dB, no harm)
+        if ctx.opt("scale_mcmc", True) is not False:
             cmd += ["--world-scale", f"{spread['medianM']:.4f}"]
     if ctx.opt("sh_degree") is not None:
         cmd += ["--sh-degree", str(ctx.opt("sh_degree"))]

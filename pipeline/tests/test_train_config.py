@@ -565,3 +565,12 @@ def test_gsplat_153s_inline_depth_loss_is_rewritten_into_the_finite_one_once(tmp
 def test_the_pytorch_ssim_is_what_the_trainer_imports_when_fused_ssim_is_missing():
     from plypipe import ssim_fallback
     assert callable(ssim_fallback.fused_ssim)
+
+
+def test_mcmc_noise_follows_the_room_by_default():
+    """30 Nov 2026: unscaled MCMC noise scattered and faded the classroom block's splats (9.8 dB); scaling is the default."""
+    from plypipe import cli
+    p = cli.build_parser()
+    assert p.parse_args(["run", "x", "--out", "y"]).scale_mcmc is True
+    assert p.parse_args(["run", "x", "--out", "y", "--no-scale-mcmc"]).scale_mcmc is False
+    assert p.parse_args(["run", "x", "--out", "y", "--scale-mcmc"]).scale_mcmc is True  # the old opt-in still parses
