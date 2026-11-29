@@ -149,6 +149,28 @@ def depth_l1_loss(pred_depth, gt_depth, scene_scale: float = 1.0):
     return torch.nn.functional.l1_loss(disp, disp_gt) * scene_scale
 
 
+_INLINE_153 = """                disp = torch.where(depths > 0.0, 1.0 / depths, torch.zeros_like(depths))
+                disp_gt = 1.0 / depths_gt  # [1, M]
+                depthloss = F.l1_loss(disp, disp_gt) * self.scene_scale
+"""
+
+
+def _inline_depth_loss_to_function(path: str) -> bool:
+    """gsplat 1.5.3 (the Kaggle training venv) writes the depth loss inline instead of calling depth_l1_loss, so there
+    is nothing to replace and its where(depth > 0, 1 / depth, 0) turns splats NaN. Rewrite those three lines into a call
+    of a module-level depth_l1_loss, which main() then points at the finite version above. Returns True if it patched."""
+    if not os.path.isfile(path):
+        return False
+    src = open(path).read()
+    if "def depth_l1_loss" in src or _INLINE_153 not in src:
+        return False
+    src = src.replace(_INLINE_153, "                depthloss = depth_l1_loss(depths, depths_gt, self.scene_scale)\n")
+    src += "\n\ndef depth_l1_loss(pred_depth, gt_depth, scene_scale=1.0):  # plypipe.train_launcher replaces this\n    raise NotImplementedError\n"
+    open(path, "w").write(src)
+    print("[train] gsplat 1.5.3: inline depth loss rewritten to the finite depth_l1_loss", flush=True)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--examples", required=True, help="gsplat/examples directory of the pinned checkout")
@@ -198,12 +220,21 @@ def main(argv: list[str] | None = None) -> int:
             stub.fused_ssim = lambda *x, **k: None
             sys.modules["fused_ssim"] = stub
 
+    if not a.dry_run:  # Kaggle's CUDA 13 cannot build fused-ssim: the same SSIM in plain PyTorch (plypipe.ssim_fallback)
+        import importlib.util
+        if importlib.util.find_spec("fused_ssim") is None:
+            from plypipe import ssim_fallback
+            sys.modules["fused_ssim"] = ssim_fallback
+            print("[train] fused-ssim is not installed: using the PyTorch SSIM (plypipe.ssim_fallback)", flush=True)
+
     index = evalsplit.read_index(os.path.abspath(a.frames_index)) if a.frames_index else None
     start = None
     if a.from_ply:
         start = finetune.read_splats(os.path.abspath(a.from_ply), PRESETS[a.preset]["sh_degree"] if a.sh_degree is None else a.sh_degree)
     sys.path.insert(0, os.path.abspath(a.examples))
     os.chdir(a.examples)  # simple_trainer imports sibling modules (datasets, utils, gsplat_viewer)
+    if a.depth_loss:
+        _inline_depth_loss_to_function(os.path.join(os.path.abspath(a.examples), "simple_trainer.py"))
     import simple_trainer as st  # noqa: E402
 
     cfg, summary = build_config(st, os.path.abspath(a.data), os.path.abspath(a.result), a.preset, a.ppisp, a.antialiased,
