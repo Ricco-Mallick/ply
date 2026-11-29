@@ -124,6 +124,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="--sfm-part match only splits captures with at least this many frames (smaller ones solve here)")
     g.add_argument("--reuse-matches", action="store_true",
                    help="re-solve from the features and matches already in colmap/database.db (skips extraction and matching)")
+    g.add_argument("--no-refill", action="store_true",
+                   help="do not go back to the video where frames failed to register (plypipe.refill)")
+    g.add_argument("--refill-rounds", type=int, default=3,
+                   help="refill rounds: each cuts the gaps again at 2x, 4x, 8x the kept rate and solves them into the model")
+    g.add_argument("--refill-max-min", type=float, default=30, help="refill stops starting rounds after this many minutes")
     g.add_argument("--no-mapper-fallback", action="store_true",
                    help="keep the global solve even when its camera path jumps or it drops views")
     g.add_argument("--camera-model", choices=["SIMPLE_RADIAL", "RADIAL", "OPENCV", "OPENCV_FISHEYE"], default="SIMPLE_RADIAL",
@@ -284,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     if opts.get("gsplat_dir"):
         opts["gsplat_dir"] = str(opts["gsplat_dir"])
     ctx = Ctx(out=out, log=log, opts=opts)
+    ctx.opts["_input"] = str(a.input)  # the clips, for stages that go back to the video (plypipe.refill)
 
     order = list(STAGES)
     lo = order.index(a.only or a.from_stage or "frames")

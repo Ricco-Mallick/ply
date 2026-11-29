@@ -421,12 +421,41 @@ def check_input_size(total: int) -> None:
 CKPT_MAX_MB = int(os.environ.get("PLY_CKPT_MAX_MB", 1500))  # results now live on HF (100 GB), not the bucket
 
 
+# a camera solve that stopped part-way (crash, stage limit, stop): its frames and colmap/ (features, matches, the
+# saved solve, plypipe.sfm_resume) travel too, so the next run carries on instead of starting the solve again
+SFM_CKPT_MAX_MB = int(os.environ.get("PLY_SFM_CKPT_MAX_MB", 3000))
+
+
+def sfm_partial(out: Path) -> bool:
+    """The sfm stage started (there is a database) and did not finish."""
+    return (out / "colmap" / "database.db").is_file() and not (out / ".done" / "sfm.json").is_file()
+
+
 def _ckpt_files(out: Path):
+    keep = {"frames", "colmap"} if sfm_partial(out) else set()
     for p in sorted(out.iterdir()):
         # the live view's files come and go on other threads (and are republished anyway): never checkpointed
-        if p.name in CKPT_SKIP or p.name.startswith(("live-", "_live_")) or p.name.endswith(".tmp"):
+        if (p.name in CKPT_SKIP and p.name not in keep) or p.name.startswith(("live-", "_live_")) or p.name.endswith(".tmp"):
             continue
         yield p
+
+
+def ckpt_limit_mb(out: Path) -> int:
+    return SFM_CKPT_MAX_MB if sfm_partial(out) else CKPT_MAX_MB
+
+
+def save_sfm_progress(api, jid: str, out: Path, root: Path, args: list[str], why: str) -> bool:
+    """Upload a stopped camera solve so a requeued job (here or on another machine) carries on from it."""
+    if not sfm_partial(out):
+        return False
+    size = checkpoint_size(out)
+    if size > ckpt_limit_mb(out) * 2**20:
+        print(f"[worker] camera solve progress not uploaded ({why}): {size / 2**20:.0f} MB > {ckpt_limit_mb(out)} MB; "
+              "it stays on this machine only", flush=True)
+        return False
+    save_checkpoint(api, jid, out, root, args, "frames")
+    print(f"[worker] camera solve progress uploaded ({why}, {size / 2**20:.0f} MB): the next run carries on from it", flush=True)
+    return True
 
 
 def checkpoint_size(out: Path) -> int:
@@ -556,7 +585,8 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
         inp.mkdir(parents=True, exist_ok=True)
         if not resumed:
             check_input_size(input_bytes(api, job["files"], cache))  # known sizes: refuse before downloading any of it
-        for k in ([] if resumed else job["files"]):  # a checkpoint past SfM needs no clips at all
+        # a checkpoint past SfM needs no clips at all; one inside it does (plypipe.refill cuts the video again)
+        for k in ([] if resumed and resumed != "frames" else job["files"]):
             if time.time() >= state["cap_end"]:
                 raise RuntimeError(cap_msg("downloading clips"))
             cached = cache / k.replace(':', '_')
@@ -573,7 +603,7 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
                 n += 1
             if not dest.exists():
                 os.link(cached, dest) if hasattr(os, "link") else shutil.copy2(cached, dest)
-        if not resumed:
+        if not resumed or resumed == "frames":
             check_input_size(input_bytes(api, job["files"], cache))  # sizes the server would not say
         # PLY_PIPELINE_CMD swaps the pipeline for a stand-in (tests: the worker plumbing without a GPU)
         runner = os.environ.get("PLY_PIPELINE_CMD", f"{sys.executable} -m plypipe").split()
@@ -637,15 +667,17 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
                     if st == "train":
                         lim_s = train_limit_s(lim_s, now - state["stage_t0"], state["frac"], deadline, export_reserve_s, now)
                     # training stops early enough for export and publishing to finish inside the cap
+                    # training saves a restore point, sfm its camera solve (plypipe.sfm_resume): both get a SIGTERM first
+                    graceful = {"train": 240, "sfm": 120}.get(st)
                     if now >= state["cap_end"] - (export_reserve_s if st == "train" else 0):
                         state["timeout"] = cap_msg(st)
                         state["salvage"] = st == "train"
-                        stop_gracefully() if st == "train" else p.kill()
+                        stop_gracefully(graceful) if graceful else p.kill()
                         return
                     if st and lim_s and now - state["stage_t0"] > lim_s:
                         state["timeout"] = f"{st} exceeded its {lim_s / 60:g}-minute limit and was stopped"
                         state["salvage"] = st == "train"
-                        stop_gracefully() if st == "train" else p.kill()
+                        stop_gracefully(graceful) if graceful else p.kill()
                         return
                     time.sleep(2)
             threading.Thread(target=watchdog, daemon=True).start()
@@ -760,7 +792,7 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
                 except Exception as e:
                     print(f"[worker] restore point on stop: {e}", flush=True)
                 try:
-                    if not rehearsal and checkpoint_size(out) <= CKPT_MAX_MB * 2**20:
+                    if not rehearsal and checkpoint_size(out) <= ckpt_limit_mb(out) * 2**20:
                         finished = [st for st in ORDER if (out / ".done" / f"{st}.json").exists()]
                         if finished:  # named after the last stage that finished: training itself continues from the restore point
                             save_checkpoint(api, jid, out, root, job["args"], finished[-1])
@@ -785,10 +817,19 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
             # a native crash in camera solving (abort/segfault: negative exit code) is usually the learned features
             # or the global mapper on an unusual capture; retry from sfm with classic SIFT + incremental mapping
             if code < 0 and state["stage"] == "sfm" and "incremental" not in args and not state["timeout"]:
-                base = [a for i, a in enumerate(args) if a not in ("--features", "--mapper", "--matcher")
-                        and (i == 0 or args[i - 1] not in ("--features", "--mapper", "--matcher"))]
-                retry = [*base, "--features", "sift", "--mapper", "incremental", "--matcher", "sequential", "--force", "sfm"]
-                post(stage="sfm", progress=overall("sfm", 0.0), message=f"sfm crashed (exit {code}); retrying with SIFT + incremental mapper")
+                if (out / "colmap" / "matching.json").is_file():
+                    # matching had finished: the crash was the mapper. Same features and matches (kept, plypipe.sfm_resume),
+                    # the incremental mapper, which saves as it goes
+                    drop = ("--mapper", "--force")
+                    base = [a for i, a in enumerate(args) if a not in drop and (i == 0 or args[i - 1] not in drop)]
+                    retry = [*base, "--mapper", "incremental", "--force", "sfm"]
+                    post(stage="sfm", progress=overall("sfm", 0.5), message=f"sfm crashed while mapping (exit {code}); "
+                         "retrying with the incremental mapper on the same matches")
+                else:
+                    base = [a for i, a in enumerate(args) if a not in ("--features", "--mapper", "--matcher")
+                            and (i == 0 or args[i - 1] not in ("--features", "--mapper", "--matcher"))]
+                    retry = [*base, "--features", "sift", "--mapper", "incremental", "--matcher", "sequential", "--force", "sfm"]
+                    post(stage="sfm", progress=overall("sfm", 0.0), message=f"sfm crashed (exit {code}); retrying with SIFT + incremental mapper")
                 state["frac"] = 0.0
                 code, last_err, tail = pipeline(retry)
                 args = retry
@@ -828,6 +869,11 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
             state["frac"] = 0.0
             post(stage="frames", progress=0, message="quality gate: " + "; ".join(notes)[:200])
             print(f"[worker] attempt {attempt} failed the gate, retrying: " + "; ".join(notes), flush=True)
+        if code != 0 and not rehearsal:
+            try:  # a camera solve that died part-way: keep what it solved for the requeue
+                save_sfm_progress(api, jid, out, root, job["args"], last_err[:60] or f"exit {code}")
+            except Exception as e:
+                print(f"[worker] camera solve progress upload failed: {e}", flush=True)
         if code != 0:
             try:  # keep the full log next to the results for debugging
                 api.upload(f"scenes/{jid}/pipeline.log", root / "pipeline.log", "text/plain")

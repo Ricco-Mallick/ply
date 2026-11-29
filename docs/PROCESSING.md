@@ -109,3 +109,34 @@ Training autosaves a restore point every `PLY_AUTOSAVE_MIN` minutes (default 10)
 step. The cloud worker uploads the restore point (`PLY_RESTORE_UPLOAD_MIN`, default 15). On a stop it
 requeues the job as paused, and the next worker continues it; a job paused more than 8 times fails
 instead of looping. Growth rounds have their own restore points and a `growth.json` record.
+
+## The camera solve keeps its progress
+
+The sfm stage is the long CPU part of a run, so a crash, a stage limit or a stop no longer starts it again
+from frame 0 (`plypipe/sfm_resume.py`):
+
+- **Features and matches** stay in `colmap/database.db` when the next run uses the same settings
+  (`colmap/signature.json`). An extraction or matching that stopped part-way carries on, because COLMAP skips
+  frames and pairs it already has.
+- **The incremental solve** saves its largest model to `colmap/progress/<tag>/` every `PLY_SFM_SNAPSHOT_S`
+  seconds (default 60). A stop signal saves at the next solved frame and exits 75. The next run reports
+  "carrying on the camera solve from its last save: N of M frames". A finished solve (global and
+  hierarchical included) is kept and not redone if a later step fails. `PLY_SFM_FRESH=1` forces a fresh solve.
+- **The worker** stops sfm with SIGTERM first, like training. After a crash during mapping it retries with
+  the incremental mapper on the same matches, and only switches to SIFT if the crash came earlier. It uploads
+  the stopped solve (frames + colmap, up to `PLY_SFM_CKPT_MAX_MB`, default 3000) so a requeued job carries on.
+
+## Refill: going back to the video where frames failed
+
+After the first solve, every run of unregistered frames inside a clip gets cut again from the video
+(`plypipe/refill.py`). Each run is cut between the solved frame before it and the solved frame after it,
+at 2x, 4x and then 8x the kept rate over three rounds. It goes through the frames stage's own size, rotation
+and tone-map filters, gets people masks, and is matched with its neighbours. The incremental mapper then
+extends the model that already exists. Frames that still fail are deleted. Frames that solve are named
+`<original>_<ms>.jpg`, which keeps name order equal to time order, and are added to `frames_index.json`.
+A clip that never joined the model is left alone: it needs overlap at capture time.
+
+Flags: `--no-refill`, `--refill-rounds` (3), `--refill-max-min` (30). `report.json → sfm.refill` records
+before/after/kept and each round. On the synthetic blurred-turn test, 25 of 30 frames solved first. Refill
+then added 22 sharp frames across the smeared stretch, all registered, with 0 path jumps and one camera.
+Refill needs the clips and ffmpeg on the machine, so a CPU solve box without the clips skips it with a warning.

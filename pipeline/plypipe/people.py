@@ -199,6 +199,40 @@ def prepare(ctx) -> dict | None:
     return rep
 
 
+def mask_more(ctx, names: list[str]) -> list[str]:
+    """Masks for frames added after the first pass (plypipe.refill), made the same way: the same backend and prompts,
+    run on those frames alone. Returns the frames dropped as mostly person (deleted from frames/). If masking cannot
+    run now, the new frames get masks that hide nothing (logged): the frames before them keep theirs."""
+    import tempfile
+    from plypipe.util import Ctx
+    mdir = ctx.out / MASKS
+    if not names or not (mdir / "people.json").is_file():
+        return []
+    with tempfile.TemporaryDirectory(dir=ctx.out) as tmp:
+        sub = Ctx(out=Path(tmp), log=ctx.log, opts=dict(ctx.opts))
+        sub.frames_dir.mkdir()
+        for n in names:
+            shutil.copy2(ctx.frames_dir / n, sub.frames_dir / n)
+        if (ctx.out / "plan.json").is_file():  # the backend follows the device plan, like the first pass
+            shutil.copy2(ctx.out / "plan.json", Path(tmp) / "plan.json")
+        rep = prepare(sub)
+        dropped = []
+        for n in names:
+            m = Path(tmp) / MASKS / mask_name(n)
+            if m.is_file():
+                shutil.move(str(m), mdir / mask_name(n))
+            elif (Path(tmp) / DROPPED / n).is_file():
+                dropped.append(n)
+                (ctx.frames_dir / n).unlink(missing_ok=True)
+            else:
+                import cv2
+                h, w = cv2.imread(str(ctx.frames_dir / n), cv2.IMREAD_GRAYSCALE).shape[:2]
+                write_mask(mdir / mask_name(n), np.zeros((h, w), bool))
+        if rep is None:
+            ctx.log.emit("sfm", "warn", f"{len(names)} refill frames are not masked for people (masking could not run)")
+    return dropped
+
+
 def backend(ctx) -> str:
     """sam3 or yolo: --mask-backend, else SAM 3 where the GPU holds it (plypipe.device), YOLO where it does not."""
     choice = ctx.opt("mask_backend", "auto")

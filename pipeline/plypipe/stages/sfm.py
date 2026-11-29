@@ -26,6 +26,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+from plypipe import sfm_resume
 from plypipe.util import Ctx
 
 # COLMAP's own retrieval trees (the URIs pycolmap 4.2.1 carries), one per descriptor. They are fetched here rather
@@ -365,7 +366,7 @@ def _map_keyframes(ctx: Ctx, pycolmap, db: Path, images: Path, out: Path, n_imag
     opts = incremental_options(pycolmap, len(keys), ctx.opt("incremental_max_s"))
     opts.image_names = keys
     t = time.time()
-    first = _best(pycolmap.incremental_mapping(db, images, out / "keyframes", opts))
+    first = _best(_solve(ctx, pycolmap, db, images, out / "keyframes", opts, "keyframes", len(keys)))
     seconds["keyframes"] = round(time.time() - t, 1)
     if first is None:
         return {}
@@ -376,7 +377,7 @@ def _map_keyframes(ctx: Ctx, pycolmap, db: Path, images: Path, out: Path, n_imag
     opts = incremental_options(pycolmap, n_images, ctx.opt("incremental_max_s"))
     opts.fix_existing_frames = True
     t = time.time()
-    models = pycolmap.incremental_mapping(db, images, out / "registered", opts, input_path=str(kdir))
+    models = _solve(ctx, pycolmap, db, images, out / "registered", opts, "keyframes-register", n_images, input_path=kdir)
     seconds["register"] = round(time.time() - t, 1)
     best = models.get(0)  # the extended keyframe model; later ids are new models grown from frames it could not take
     if best is None:
@@ -385,6 +386,145 @@ def _map_keyframes(ctx: Ctx, pycolmap, db: Path, images: Path, out: Path, n_imag
     _final_bundle(pycolmap, best)
     seconds["bundle"] = round(time.time() - t, 1)
     return {0: best}
+
+
+def _solve(ctx: Ctx, pycolmap, db: Path, images: Path, out: Path, opts, tag: str, n_images: int, input_path=None) -> dict:
+    """An incremental solve that is saved as it goes and carries on after a crash or a stop (plypipe.sfm_resume)."""
+    return sfm_resume.solve_incremental(pycolmap, db, images, out, opts, cdir=ctx.colmap_dir, tag=tag, input_path=input_path,
+                                        n_images=n_images, log=lambda msg, **kw: ctx.log.emit("sfm", "progress", msg, **kw))
+
+
+def _refill(ctx: Ctx, pycolmap, db: Path, images: Path, best, features: str, matcher: str, seconds: dict):
+    """Rounds of plypipe.refill: cut the video again where frames did not register, solve the new frames into `best`.
+    Returns the (possibly bigger) model and the report, or (best, None) when there was nothing to do."""
+    import cv2
+    from plypipe import people, plan, refill
+    from plypipe.stages import frames as fr
+    try:
+        index = {e["frame"]: e for e in json.loads((ctx.out / "frames_index.json").read_text())}
+    except (OSError, ValueError):
+        return best, None
+    names = sorted(p.name for p in images.glob("*.jpg"))
+    reg = {im.name for im in best.images.values() if im.has_pose}
+    orphans = [n for n in names if refill.is_refill(n) and n not in index]  # cut, then the run stopped before indexing
+    for n in orphans:
+        (images / n).unlink(missing_ok=True)
+    names = [n for n in names if n not in orphans]
+    if len(reg) >= len(names):
+        return best, None
+    if matcher == "lightglue":
+        ctx.log.emit("sfm", "warn", "refill skipped: these features came from the PyTorch ALIKED + LightGlue path")
+        return best, None
+    if not refill.ffmpeg_ok():
+        ctx.log.emit("sfm", "warn", "refill skipped: ffmpeg is not on this machine")
+        return best, None
+    base = float(ctx.opt("fps") or (plan.read(ctx.out).get("input") or {}).get("fpsUsed") or 2.5)
+    rounds = int(ctx.opt("refill_rounds", 3))
+    budget_s = float(ctx.opt("refill_max_min", 30)) * 60
+    device = pycolmap.Device(ctx.opt("device", "auto"))
+    cdir = ctx.colmap_dir
+    shape = cv2.imread(str(images / sorted(reg)[0]), cv2.IMREAD_GRAYSCALE).shape
+    cam_of = {}
+    for im in best.images.values():
+        if im.has_pose and im.name in index:
+            cam_of.setdefault(index[im.name]["clip"], im.camera_id)
+    report = {"before": len(reg), "frames": len(names), "rounds": [], "kept": 0}
+    missing_clips: set[str] = set()
+    t_start = time.time()
+    for r in range(rounds):
+        if time.time() - t_start > budget_s:
+            report["stopped"] = f"time ({budget_s / 60:g} min)"
+            break
+        gaps = refill.gaps(names, reg, index)
+        # frames cut by a run that stopped before solving them: their turn now
+        pending = [n for n in names if refill.is_refill(n) and n not in reg and not index[n].get("tried")]
+        if not gaps and not pending:
+            break
+        mult = refill.ROUND_MULT[min(r, len(refill.ROUND_MULT) - 1)]
+        rows = []
+        for gap in gaps:
+            cp = refill.clip_path(ctx, gap["clip"])
+            if cp is None:
+                missing_clips.add(gap["clip"])
+                continue
+            try:
+                rows += refill.cut(ctx, cp, gap, base * mult, index, images, shape)
+            except Exception as e:  # one bad window never costs the solve
+                ctx.log.emit("sfm", "warn", f"refill could not cut {gap['clip']} {gap['t0']:.1f}-{gap['t1']:.1f}s: {str(e)[:160]}")
+        refill.update_index(ctx.out, rows, set())  # indexed straight away: a stop now leaves them pending, not orphaned
+        index.update({e["frame"]: e for e in rows})
+        new = [e["frame"] for e in rows] + pending
+        if not new:
+            report["rounds"].append({"round": r + 1, "rate": round(base * mult, 2), "gaps": len(gaps), "cut": 0})
+            break
+        ctx.log.emit("sfm", "progress", f"refill round {r + 1}: {len(gaps)} gaps, {len(new)} more frames cut from the video "
+                     f"at {base * mult:.1f}/s", gaps=len(gaps), cut=len(new))
+        t0 = time.time()
+        gone = people.mask_more(ctx, new) if _masks(ctx) is not None else []
+        new = [n for n in new if n not in gone]
+        masks = _masks(ctx)
+        by_clip: dict[str, list[str]] = {}
+        for n in new:
+            by_clip.setdefault(index[n]["clip"], []).append(n)
+        for clip, group in by_clip.items():
+            reader = pycolmap.ImageReaderOptions()
+            reader.camera_model = ctx.opt("camera_model", "SIMPLE_RADIAL")
+            if clip in cam_of:  # the clip's own camera: its intrinsics are already solved
+                reader.existing_camera_id = cam_of[clip]
+            if masks is not None:
+                reader.mask_path = str(masks)
+            ext = pycolmap.FeatureExtractionOptions(pycolmap.FeatureExtractorType.ALIKED_N16ROT if features == "aliked"
+                                                    else pycolmap.FeatureExtractorType.SIFT)
+            ext.max_image_size = 1600
+            pycolmap.extract_features(db, images, image_names=group, camera_mode=pycolmap.CameraMode.SINGLE,
+                                      reader_options=reader, extraction_options=ext, device=device)
+        rdir = cdir / "refill" / f"r{r + 1}"
+        rdir.mkdir(parents=True, exist_ok=True)
+        all_names = sorted(set(names) | set(new))
+        npairs = refill.write_pairs(rdir / "pairs.txt", new, all_names, {n: index[n]["clip"] for n in all_names if n in index})
+        mopts = pycolmap.FeatureMatchingOptions(pycolmap.FeatureMatcherType.ALIKED_LIGHTGLUE if features == "aliked"
+                                                else pycolmap.FeatureMatcherType.SIFT_BRUTEFORCE)
+        pairing = pycolmap.ImportedPairingOptions()
+        pairing.match_list_path = str(rdir / "pairs.txt")
+        pycolmap.match_image_pairs(db, matching_options=mopts, pairing_options=pairing, device=device)
+        start = rdir / "start"
+        if not start.is_dir() or not sfm_resume.snapshot_state(cdir / sfm_resume.PROGRESS / f"refill-{r + 1}"):
+            shutil.rmtree(start, ignore_errors=True)
+            start.mkdir(parents=True)
+            best.write(start)
+        opts = incremental_options(pycolmap, len(all_names), ctx.opt("incremental_max_s"))
+        models = _solve(ctx, pycolmap, db, images, rdir / "out", opts, f"refill-{r + 1}", len(all_names), input_path=start)
+        grown = _best(models)
+        new_reg = {im.name for im in grown.images.values() if im.has_pose} if grown is not None else set()
+        if grown is not None and len(new_reg) > len(reg):
+            recovered = len([n for n in new_reg - reg if not refill.is_refill(n)])
+            best, reg = grown, new_reg
+        else:
+            recovered = 0
+        failed = [n for n in new if n not in reg]
+        for n in failed + gone:
+            (images / n).unlink(missing_ok=True)
+            if masks is not None:
+                (masks / people.mask_name(n)).unlink(missing_ok=True)
+            index.pop(n, None)
+        refill.update_index(ctx.out, [], set(failed) | set(gone))
+        kept = [n for n in new if n in reg]
+        names = sorted(set(names) - set(gone) - set(failed) | set(kept))
+        report["kept"] += len(kept)
+        report["rounds"].append({"round": r + 1, "rate": round(base * mult, 2), "gaps": len(gaps), "cut": len(new),
+                                 "pairs": npairs, "registeredNew": len(kept), "recoveredOld": recovered,
+                                 "seconds": round(time.time() - t0, 1)})
+        ctx.log.emit("sfm", "progress", f"refill round {r + 1}: {len(kept)} new frames and {recovered} lost ones solved; "
+                     f"{len(reg)} of {len(names)} frames now have a camera")
+        if not kept and not recovered:
+            break
+    if missing_clips:
+        ctx.log.emit("sfm", "warn", f"refill could not reach {', '.join(sorted(missing_clips))} on this machine (a resumed run "
+                     "or a CPU solve box): those gaps stay")
+        report["clipsMissing"] = sorted(missing_clips)
+    report["after"] = len(reg)
+    seconds["refill"] = round(time.time() - t_start, 1)
+    return best, report
 
 
 def _masks(ctx: Ctx) -> Path | None:
@@ -446,9 +586,20 @@ def run_stage(ctx: Ctx) -> dict:
 
 def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, device, requested: str,
                        source: str | None, cam_params: str | None):
-    if cdir.exists():
-        shutil.rmtree(cdir)
-    cdir.mkdir(parents=True)
+    sig = sfm_resume.signature(ctx, requested, cam_params, _masks(ctx) is not None)
+    kept = sfm_resume.kept_database(cdir, sig)
+    if kept == "matched":  # a crash or a stop after matching: the features and matches are all there
+        m = json.loads((cdir / "matching.json").read_text())
+        for sub in ("sparse_all", "sparse_inc", "sparse"):
+            shutil.rmtree(cdir / sub, ignore_errors=True)
+        ctx.log.emit("sfm", "progress", f"features and matches kept from the last run ({m['features']}, {m['matcher']})", images=n_images)
+        return m["features"], m["matcher"], m.get("loopDetection")
+    if kept == "partial":  # stopped while extracting or matching: COLMAP skips the frames and pairs already done
+        ctx.log.emit("sfm", "progress", "carrying on the feature extraction and matching the last run stopped in", images=n_images)
+    else:
+        if cdir.exists():
+            shutil.rmtree(cdir)
+        sfm_resume.write_signature(cdir, sig)
     features = requested
     if features == "aliked-lg":
         # opt-in, not the default: on the chapel its 16M matches made the incremental mapper's bundle adjustment run
@@ -456,6 +607,7 @@ def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n
         from plypipe.stages import sfm_torch
         if sfm_torch.available():
             ctx.log.emit("sfm", "progress", "ALIKED + LightGlue in PyTorch (this pycolmap has no ONNX runtime)", images=n_images)
+            db.unlink(missing_ok=True)
             reader = pycolmap.ImageReaderOptions()
             reader.camera_model = ctx.opt("camera_model", "SIMPLE_RADIAL")
             if cam_params and reader.camera_model == "SIMPLE_RADIAL":
@@ -469,9 +621,12 @@ def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n
             return "aliked", "lightglue", stats["retrieval"]
         ctx.log.emit("sfm", "warn", "aliked-lg needs a CUDA GPU and the lightglue package: using SIFT")
         features = "sift"
+    if kept == "partial" and (cdir / "features.txt").is_file():  # the run that stopped had already fallen back to SIFT
+        features = (cdir / "features.txt").read_text().strip() or features
     if features == "aliked" and not aliked_available(images, ctx.opt("device", "auto")):
         ctx.log.emit("sfm", "warn", "this pycolmap has no ONNX runtime, so ALIKED would abort the process: using SIFT")
         features = "sift"
+    (cdir / "features.txt").write_text(features)
     ctx.log.emit("sfm", "progress", f"extracting {features} features", images=n_images, cameraPrior=cam_params)
     try:
         _extract(pycolmap, db, images, features, device, cam_params, ctx.opt("camera_model", "SIMPLE_RADIAL"), _masks(ctx))
@@ -481,6 +636,7 @@ def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n
         ctx.log.emit("sfm", "warn", f"ALIKED failed ({e}); falling back to SIFT")
         db.unlink(missing_ok=True)
         features = "sift"
+        (cdir / "features.txt").write_text(features)
         _extract(pycolmap, db, images, features, device, cam_params, ctx.opt("camera_model", "SIMPLE_RADIAL"), _masks(ctx))
 
     ctx.log.emit("sfm", "progress", "matching")
@@ -518,6 +674,7 @@ def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n
         ctx.log.emit("sfm", "warn", f"LightGlue matching failed ({e}); re-running with SIFT")
         db.unlink(missing_ok=True)
         features = "sift"
+        (cdir / "features.txt").write_text(features)
         _extract(pycolmap, db, images, features, device, cam_params, ctx.opt("camera_model", "SIMPLE_RADIAL"), _masks(ctx))
         tree = tree_for(features)
         matcher = _match(pycolmap, db, features, n_images, want, exhaustive_max, device, tree, unordered,
@@ -539,14 +696,20 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
     t0 = time.time()
     if mapper == "incremental":
         # no time cap unless asked: there is no other model to fall back on, so a cut-off would only ship a partial one
-        models = pycolmap.incremental_mapping(db, images, raw_out,
-                                              incremental_options(pycolmap, n_images, ctx.opt("incremental_max_s")))
-    elif mapper == "hierarchical":
-        models = _map_hierarchical(ctx, pycolmap, db, images, raw_out, n_images, seconds)
+        models = _solve(ctx, pycolmap, db, images, raw_out, incremental_options(pycolmap, n_images, ctx.opt("incremental_max_s")),
+                        "incremental", n_images)
     elif mapper == "keyframes":
         models = _map_keyframes(ctx, pycolmap, db, images, raw_out, n_images, clips, seconds, extra)
+    elif (kept := sfm_resume.kept_model(pycolmap, cdir, mapper)) is not None:
+        # global / hierarchical have no point to save part-way, but a finished one is not redone after a later crash
+        ctx.log.emit("sfm", "progress", f"the {mapper} solve finished in an earlier run ({kept.num_reg_images()} frames): kept")
+        models = {0: kept}
     else:
-        models = pycolmap.global_mapping(db, images, raw_out, pycolmap.GlobalPipelineOptions())
+        if mapper == "hierarchical":
+            models = _map_hierarchical(ctx, pycolmap, db, images, raw_out, n_images, seconds)
+        else:
+            models = pycolmap.global_mapping(db, images, raw_out, pycolmap.GlobalPipelineOptions())
+        sfm_resume.keep_model(cdir, mapper, _best(models), n_images)
     seconds = seconds or {"mapper": round(time.time() - t0, 1)}
     if not models and not (mapper in FAST_MAPPERS and not ctx.opt("no_mapper_fallback")):
         raise RuntimeError(f"{mapper} mapping produced no model: capture lacks overlap or texture (see docs/SOP.md)")
@@ -573,7 +736,7 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
         ctx.log.emit("sfm", "warn", f"{mapper} solve looks wrong ({why}): solving again with the incremental mapper")
         opts = incremental_options(pycolmap, n_images, int(ctx.opt("incremental_max_s", 5400)))
         t0 = time.time()
-        inc = pycolmap.incremental_mapping(db, images, cdir / "sparse_inc", opts)
+        inc = _solve(ctx, pycolmap, db, images, cdir / "sparse_inc", opts, "incremental", n_images)
         seconds["fallback"] = round(time.time() - t0, 1)
         alt = _best(inc)
         fallback = {"reason": why, mapper: {"registered": best.num_reg_images() if best is not None else 0, "jumps": jumps}, "used": mapper}
@@ -586,6 +749,14 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
         ctx.log.emit("sfm", "progress", f"kept the {fallback['used']} model")
     if best is None:
         raise RuntimeError(f"{mapper} mapping produced no model: capture lacks overlap or texture (see docs/SOP.md)")
+    refill_rep = None
+    if source in ("video", "videos") and not ctx.opt("no_refill") and int(ctx.opt("refill_rounds", 3) or 0) > 0:
+        best, refill_rep = _refill(ctx, pycolmap, db, images, best, features, matcher, seconds)
+        if refill_rep and refill_rep.get("kept"):
+            n_images = len(list(images.glob("*.jpg")))
+            clips = clip_index(ctx.out)
+            more_dropped, more_spikes, jumps = clean(best)
+            dropped, spikes = dropped + more_dropped, spikes + more_spikes
     if jumps:
         ctx.log.emit("sfm", "warn", f"camera path has {jumps} discontinuities between consecutive frames: the model "
                      "may be folded. Recapture (SOP: slower turns) if the twin shows doubled walls.")
@@ -613,7 +784,7 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
               "trajectoryJumps": jumps, "droppedViews": len(dropped) + len(spikes), "droppedSpikes": spikes, "images": n_images, "registered": reg,
               "registeredRatio": reg / n_images, "models": len(models), "points": rec.num_points3D(),
               "meanReprojErrorPx": float(rec.compute_mean_reprojection_error()),
-              "focalPx": float(next(iter(rec.cameras.values())).params[0]), "focalPrior": cam_params,
+              "focalPx": float(next(iter(rec.cameras.values())).params[0]), "focalPrior": cam_params, "refill": refill_rep,
               **({"peopleMasks": people_masks} if people_masks else {})}
     if reg / n_images < 0.6:
         ctx.log.emit("sfm", "warn", f"only {reg}/{n_images} frames registered; expect holes (see SOP failure fixes)")
