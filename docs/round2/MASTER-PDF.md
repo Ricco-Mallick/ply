@@ -16,6 +16,8 @@ to the capture's own shots, `H` toggles help.
 | What | Link | Status |
 |---|---|---|
 | Ply site, landing film, entry to everything | <https://ricco.codes/ply/> | 200 |
+| Round 2 classroom block, `6efa6bd0`: 1,447 poses, 286 places, 1.88 M splats, 23.45 dB held-out | <https://ricco.codes/ply/walk.html?scene=https%3A%2F%2Fply-api.ricco-ply.workers.dev%2Fv1%2Fscenes%2F6efa6bd0-2c3f-4370-8652-b22966cdcffc%2Fscene.json> | 200 |
+| Round 2 office, video merged with the laser scan, `4e891b94` (processing; live here once done) | <https://ricco.codes/ply/walk.html?scene=https%3A%2F%2Fply-api.ricco-ply.workers.dev%2Fv1%2Fscenes%2F4e891b94-7a2d-42bc-8dce-9cff0ff68a61%2Fscene.json> | pending |
 | Twin for this round, `chapel-q1b-1`: 1,223 poses, 281 places, 10 cm walking grid | <https://ricco.codes/ply/walk.html?scene=https%3A%2F%2Fply-api.ricco-ply.workers.dev%2Fv1%2Fscenes%2Fchapel-q1b-1%2Fscene.json> | 200 |
 | Fallback twin, `chapel-high-2`: same solve, 60,000 steps, 1.06 M splats | <https://ricco.codes/ply/walk.html?scene=https%3A%2F%2Fply-api.ricco-ply.workers.dev%2Fv1%2Fscenes%2Fchapel-high-2%2Fscene.json> | 200 |
 | Classroom twin, `hq-classroom-1`: 542 poses, 194 places, 1.35 M splats | <https://ricco.codes/ply/walk.html?scene=https%3A%2F%2Fply-api.ricco-ply.workers.dev%2Fv1%2Fscenes%2Fhq-classroom-1%2Fscene.json> | 200 |
