@@ -48,7 +48,7 @@ Written so a different person following only this page produces the same capture
 | Item | What we do |
 |---|---|
 | **Device** | DJI Osmo Action 5 Pro, standard lens, built-in stabilisation on. Office video: iPhone, main 1× lens. No LiDAR or IMU is required; the office laser scan (Leica, lent by Scaneera Digital, operated by us) is optional extra geometry. |
-| **Camera settings** | Video, 3840 × 2160 (the first short clip 1920 × 1080), exposure and focus locked before recording, SDR (HDR off; HLG clips are tone-mapped by the pipeline if it was on), landscape. |
+| **Camera settings** | Video, 3840 × 2160 (the first short clip 1920 × 1080), auto exposure with +0.7 EV compensation and autofocus (locking both is better; see the SOP), SDR (HDR off; HLG clips are tone-mapped by the pipeline if it was on), landscape. |
 | **Lighting** | Daytime with all room lights on. Blinds half-closed against direct sun. Do not film into a window for more than a second; mirrors and glass are walked past, not faced. |
 | **Movement, angle, distance** | Walk at a slow step (about 0.5 m/s) with the camera at chest height (1.3 to 1.5 m), tilted 10 to 15° down, at least 1 m from walls. Turn on the spot slowly: about 30° per second at most. Consecutive frames overlap by well over half. |
 | **Corner coverage** | Each room: one loop along the walls with the camera pointed slightly inward, then a slow pan across each corner from about 1.5 m away, then one pass through the middle. |
@@ -153,4 +153,4 @@ full resolution, and the twins would look much sharper.
 | | the whole web app (walkthrough, collision, places, search, routes), the API, and the worker system that runs jobs on free GPUs |
 
 **Consistency.** This abstract, the walkthrough video and the live web app all correspond to repository branch
-`[[round-2 branch]]`, commit `[[sha]]`.
+`round-2` (github.com/Ricco-Mallick/ply/tree/round-2), commit `8367c72`.
