@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ply: walk a building once, get a map of its inside</title><style>
+@page { size: A4; margin: 14mm 15mm 13mm; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font: 9.35pt/1.44 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #14181d; background: #fff; }
+h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -0.01em; }
+h1 { font-size: 15.5pt; line-height: 1.1; margin: 0 0 1.8mm; letter-spacing: -0.02em; }
+h2 { font-size: 12.6pt; margin: 4.2mm 0 1.6mm; }
+h3 { font-size: 10pt; margin: 3.2mm 0 1.2mm; }
+h4 { font-size: 9.35pt; margin: 2.6mm 0 1mm; }
+p { margin: 0 0 2.1mm; }
+ul, ol { margin: 0 0 2.1mm; padding-left: 4.4mm; }
+li { margin-bottom: .7mm; }
+table { width: 100%; border-collapse: collapse; font-size: 8.15pt; margin: 1.4mm 0 2.4mm; }
+th { text-align: left; font-weight: 600; color: #5b6572; border-bottom: 1px solid #c9d0d8; padding: .9mm 2mm .9mm 0; vertical-align: bottom; }
+td { padding: .8mm 2mm .8mm 0; border-bottom: 1px solid #eceff2; vertical-align: top; }
+td + td, th + th { padding-left: 1.6mm; }
+td a, .url { word-break: break-all; }
+code { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 8.1pt; letter-spacing: .01em; }
+pre { margin: 1.4mm 0 2.4mm; padding: 1.6mm 2mm; background: #f7f9fb; border: 1px solid #e2e7ec; border-radius: 2px; page-break-inside: avoid; }
+pre code { font-size: 7.35pt; line-height: 1.28; letter-spacing: 0; }
+blockquote { margin: 1.6mm 0 2.2mm; border-left: 2px solid #ff6b00; padding: .6mm 0 .6mm 2.8mm; color: #333c46; }
+blockquote p { margin: 0 0 1.4mm; }
+blockquote p:last-child { margin: 0; }
+hr { border: 0; height: 1px; background: #d8dde3; margin: 3.2mm 0; }
+.brandline { display: flex; justify-content: space-between; font-size: 7.8pt; letter-spacing: .15em; text-transform: uppercase; color: #5b6572; border-bottom: 1px solid #d8dde3; padding-bottom: 1.8mm; margin-bottom: 4.2mm; }
+.lead { font-size: 10pt; color: #333c46; }
+.pagebreak { page-break-after: always; height: 0; }
+h2, h3 { page-break-after: avoid; }
+table, blockquote { page-break-inside: auto; }
+</style></head>
+<body>
+<div class="brandline"><span>Team Ply</span><span>Techfest 2026-27 · Namma Space · Round 2</span></div>
+<h1>Ply: walk a building once, get a map of its inside</h1>
+<p>Namma Space Round 2 · Technical Abstract · Team TM-18D1E070E23 · Ply</p>
+<h2>Page 1: Overview, architecture and data</h2>
+<table>
+<thead>
+<tr>
+<th>Team ID</th>
+<th>TM-18D1E070E23</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Team name</td>
+<td>Ply</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Member</th>
+<th>College</th>
+<th>Current year and programme</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ricco Marcelino (Mallick) (team lead)</td>
+<td>St. Xavier's College (Autonomous), Mumbai, Fort</td>
+<td>1st year (FY), B.Sc. Information Technology</td>
+<td>capture, pipeline, web app</td>
+</tr>
+<tr>
+<td>Tanishq Solanki</td>
+<td>St. Xavier's College (Autonomous), Mumbai, Fort</td>
+<td>1st year (FY), B.Sc. Information Technology</td>
+<td>team member</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Summary.</strong> We turn one handheld walk through a building into a 3D twin that opens in a browser. This round covers a
+block of 2 classrooms and a corridor (about 62 m² of walkable floor) filmed on 28 November, and an office where the video is fused with
+a laser scan of the same room. In the browser you walk with WASD and the mouse, see where you are on a minimap, click a
+place to read what it is, search for a place by name, and follow a walking route that goes around desks and through
+doorways, never through a wall. Approach: <strong>hybrid</strong>. A Gaussian splat gives the photoreal view, and a 10 cm occupancy
+grid built from the same solve gives the walkable floor that routing runs on. Hardware: one handheld camera (DJI Osmo Action 5 Pro); processing
+on free cloud GPUs (Kaggle T4) and one paid run on Modal.</p>
+<p><strong>Architecture.</strong></p>
+<pre><code> 1 Capture        2 Frames          3 Camera solve       4 Align + floor        5 Splat             6 Places + nav        7 Web app
+ handheld walk -&gt; sharpest frame -&gt; COLMAP 4.2 SIFT,  -&gt; gravity, floor, scale -&gt; gsplat, MCMC  -&gt; SAM 3 places,      -&gt; three.js + Spark,
+ one clip/room    per window        sequential + loops   [laser scan fit]         training           occupancy grid, A*    search, minimap
+ own SOP          own code          resume + refill:     own code                 own trainer config  own code              own code
+                                    own code             scan merge: own code     + SSIM fallback
+</code></pre>
+<p><em>Fig. 1. Each box names the open-source tool it runs and what we wrote around it. Page 5 lists every file.</em></p>
+<p><strong>Data.</strong> Captured by our team in our own college. Classrooms: 9 clips, 11 min of 4K video on a
+DJI Osmo Action 5 Pro on 28 November 2026. Office: 17 iPhone clips plus a laser scan of the same room, both captured by
+Ricco Marcelino (Mallick) on 26 November 2026 at Scaneera Digital's office, with their permission, using a Leica laser scanner
+lent by them. The office was refilmed on 30 November with the DJI (3 clips) so its rooms connect; that twin was still
+processing at submission and appears at the office link in <code>links.txt</code> when done. The office twin is built from the video; the scan only corrects its geometry and scale. Every file is in <code>raw_capture/</code> with a row in <code>capture_log.csv</code>. No public dataset, pre-trained scene,
+third-party capture or AI-generated geometry is used anywhere in what we submit.</p>
+<div class="pagebreak"></div>
+
+<h2>Page 2: Data capture SOP</h2>
+<p>Written so a different person following only this page produces the same capture.</p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>What we do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Device</strong></td>
+<td>DJI Osmo Action 5 Pro, standard lens, built-in stabilisation on. Office video: iPhone, main 1× lens. No LiDAR or IMU is required; the office laser scan (Leica, lent by Scaneera Digital, operated by us) is optional extra geometry.</td>
+</tr>
+<tr>
+<td><strong>Camera settings</strong></td>
+<td>Video, 3840 × 2160 (the first short clip 1920 × 1080), auto exposure with +0.7 EV compensation and autofocus (locking both is better; see the SOP), SDR (HDR off; HLG clips are tone-mapped by the pipeline if it was on), landscape.</td>
+</tr>
+<tr>
+<td><strong>Lighting</strong></td>
+<td>Daytime with all room lights on. Blinds half-closed against direct sun. Do not film into a window for more than a second; mirrors and glass are walked past, not faced.</td>
+</tr>
+<tr>
+<td><strong>Movement, angle, distance</strong></td>
+<td>Walk at a slow step (about 0.5 m/s) with the camera at chest height (1.3 to 1.5 m), tilted 10 to 15° down, at least 1 m from walls. Turn on the spot slowly: about 30° per second at most. Consecutive frames overlap by well over half.</td>
+</tr>
+<tr>
+<td><strong>Corner coverage</strong></td>
+<td>Each room: one loop along the walls with the camera pointed slightly inward, then a slow pan across each corner from about 1.5 m away, then one pass through the middle.</td>
+</tr>
+<tr>
+<td><strong>Capture sequence</strong></td>
+<td>Rooms in walking order. Cross every doorway on camera without stopping, filming into the next room before turning, so neighbouring rooms share frames. One clip per room or corridor, named <code>R&lt;nn&gt;_&lt;floor&gt;_&lt;Room&gt;</code> (GF, FF, SF for ground, first, second floor).</td>
+</tr>
+<tr>
+<td><strong>Floor plan</strong></td>
+<td>None. Scale comes from the camera height; the office laser scan is the check.</td>
+</tr>
+<tr>
+<td><strong>Quality checks on the spot</strong></td>
+<td>No people walking through; if someone does, they are masked out later. Re-film a room if a clip is blurred for more than 2 s or a doorway was crossed off camera.</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="Frames from the raw classroom clips: classroom one, a ceiling pan, classroom two, a doorway crossing" src="capture-examples.jpg" /></p>
+<p><em>Fig. 2. Frames from the raw clips: classroom one, a ceiling and corner pan, classroom two, a doorway crossing.</em></p>
+<div class="pagebreak"></div>
+
+<h2>Page 3: Reconstruction pipeline, places and navigation</h2>
+<ol>
+<li><strong>Frames.</strong> The video is decoded at 4× the kept rate and the sharpest frame of each window is kept (variance of the
+   Laplacian). The kept rate follows how fast the operator moved: 2.17 frames/s here, 1,447 frames at
+   1728 px from 9 clips.</li>
+<li><strong>Camera solve.</strong> COLMAP 4.2.1: SIFT features, sequential matching with vocabulary-tree loop detection (every
+   3rd frame looks for look-alikes elsewhere), incremental mapper for ordered video. 1,447 of 1,447
+   frames get a camera, 0.56 px mean reprojection error. The solve saves itself every minute and resumes after a crash
+   instead of starting again; frames that fail are re-cut from the video at a higher rate and solved into the same
+   model ("refill").</li>
+<li><strong>Align, scale and floor.</strong> Gravity and the floor plane are fitted to the solved points, walls are turned to the
+   axes, and metric scale comes from the median camera height (1.45 m). Office: the video is then registered onto the
+   laser scan (yaw and scale search, trimmed ICP, gated on median error under 5 cm); 7 separate pieces of the solve
+   are each placed on the scan and merged into one model.</li>
+<li><strong>Visual model.</strong> gsplat with MCMC densification and antialiasing and an optimiser that only updates splats the camera can see (gsplat's visible Adam), 20,000
+   steps for the classrooms and 6,000 for the office, the office with a depth loss
+   against the scan. Floaters are removed at export by opacity and a room crop; output a 51 MB SPZ (1.88 M splats) plus a smaller
+   phone file.</li>
+<li><strong>Walkable floor.</strong> A 10 cm occupancy grid from the solve's points plus a depth render of the trained splat: a cell
+   is free if floor is seen there and nothing between 10 cm and 1.8 m stands on it. Unknown cells count as blocked.</li>
+<li><strong>Places (POIs).</strong> SAM 3 runs on 112 frames with indoor prompts (door, whiteboard, desk, chair, …); each mask is
+   lifted to 3D through the solve's 2D-3D matches and merged across views into one place with a class, a position, a
+   box and a confidence. 286 places in the classrooms, stored in <code>places.json</code> next to the scene.</li>
+<li><strong>Search and routes.</strong> Search is a fuzzy filter over the place list in the browser (<code>Ctrl</code>+<code>K</code>); no server call.
+   Picking a result plans an A* route on the 10 cm grid for a walker 44 cm wide, draws it on the floor and on the
+   minimap, and "Take me there" walks it; leaving the route replans from where you stand.</li>
+<li><strong>Web app.</strong> three.js with the Spark splat renderer, WASD + pointer-lock mouse, collision against the occupancy grid,
+   a minimap cut from a top view of the twin with a live position arrow, click a place to see its label. Hosted on
+   GitHub Pages at ricco.codes/ply; scenes are served from our own API (Cloudflare Worker) and storage.</li>
+</ol>
+<div class="pagebreak"></div>
+
+<h2>Page 4: Results, limitations and third-party tools</h2>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Classrooms</th>
+<th>Office + scan</th>
+<th>How measured</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Coverage</td>
+<td>2 classrooms + corridor, 62 m² walkable</td>
+<td>1 office, 16 m² walkable</td>
+<td>occupancy grid, walkable cells</td>
+</tr>
+<tr>
+<td>Frames with a camera</td>
+<td>1,447 / 1,447</td>
+<td>691 / 1,165 (after the scan merge)</td>
+<td><code>report.json</code> sfm.registered</td>
+</tr>
+<tr>
+<td>Reprojection error</td>
+<td>0.56 px</td>
+<td>0.70 px</td>
+<td>COLMAP mean</td>
+</tr>
+<tr>
+<td>Fit to laser scan</td>
+<td>n/a</td>
+<td>1.9 cm median, 65 % within 5 cm</td>
+<td>scan.registration</td>
+</tr>
+<tr>
+<td>Image quality</td>
+<td>23.4 dB PSNR, SSIM 0.85</td>
+<td>17.5 dB, SSIM 0.69</td>
+<td>every 30th frame held out of training</td>
+</tr>
+<tr>
+<td>Processing time</td>
+<td>3.9 h (solve 2.6 h, places 16 min, training 49 min)</td>
+<td>2.8 h</td>
+<td>stage timers, Kaggle T4 / Modal L40S</td>
+</tr>
+<tr>
+<td>Twin size</td>
+<td>51 MB, phone 18 MB</td>
+<td>31 MB, phone 18 MB</td>
+<td>SPZ files</td>
+</tr>
+<tr>
+<td>Web load and FPS</td>
+<td>explorable in 16 s, 32 fps</td>
+<td></td>
+<td>Chrome 158, laptop with Intel UHD 620 (i5-8350U, 8 GB), 1366 × 649, repeat visit</td>
+</tr>
+<tr>
+<td>Routing</td>
+<td>"Blackboard 2": 18.4 m route from classroom A through the doorway into classroom B, 0 wall crossings</td>
+<td></td>
+<td>live site, Ctrl+K search; shown in the video</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Limitations.</strong> Clips filmed apart from each other (the office ceiling and floor were filmed as separate clips) do not
+join through the video alone; the laser scan is what joins them. Glass and the whiteboard's reflections are soft.
+In the classrooms, clips 0084 to 0087 were filmed too fast (11 to 27 % of their frames blurred) and 57 half-metre floor
+cells were barely filmed, so parts of the corridor and the back of the second classroom stay thin. The office twin
+shown is the 26 November capture; its clips did not connect well, which is why it was refilmed. Training needs a GPU (a free Kaggle T4 is enough).</p>
+<p><strong>Compute budget.</strong> The organisers were not able to provide GPU credits for this round, so both twins were built on
+whatever we could get for free or pay for ourselves: Kaggle's free T4s, a shared A100 slice on AI Kosh, and about
+$80 of Modal's free monthly credit (no money spent). That is why the visual quality is below what this pipeline can do. The classroom
+splat got 20,000 training steps on one free T4, where a building this size would normally get 30,000 or more at full
+resolution, so fine detail is soft and some surfaces blur up close. Switching the optimiser to visible Adam (only
+splats in view are updated) took the same data from 20.1 dB to 23.4 dB. The camera solve, the floor, the places and the routes are not
+affected: they come out the same on any hardware. With a proper GPU budget the same code would train longer and at
+full resolution, and the twins would look much sharper.</p>
+<p><strong>Third-party tools and licences.</strong> Every one allows commercial use.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Version</th>
+<th>Purpose</th>
+<th>Licence</th>
+<th>Commercial use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>COLMAP (pycolmap)</td>
+<td>4.2.1</td>
+<td>camera solve</td>
+<td>BSD-3-Clause</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>gsplat</td>
+<td>1.5.3 / 1.6.0</td>
+<td>splat training</td>
+<td>Apache-2.0</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>PyTorch</td>
+<td>2.4 / 2.11</td>
+<td>training runtime</td>
+<td>BSD-3-Clause</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>SAM 3 (Meta)</td>
+<td>facebook/sam3</td>
+<td>place detection</td>
+<td>SAM License</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Hugging Face transformers</td>
+<td>5.19</td>
+<td>runs SAM 3</td>
+<td>Apache-2.0</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>OpenCV</td>
+<td>4.x / 5.0</td>
+<td>frames, sharpness</td>
+<td>Apache-2.0</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>FFmpeg</td>
+<td>6.x</td>
+<td>decoding</td>
+<td>LGPL-2.1+</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>three.js</td>
+<td>0.186.1</td>
+<td>rendering</td>
+<td>MIT</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Spark (World Labs)</td>
+<td>2.3.1</td>
+<td>splat renderer</td>
+<td>MIT</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>splat-transform (PlayCanvas)</td>
+<td>3.10</td>
+<td>SPZ export</td>
+<td>MIT</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>Ultralytics YOLO11 / YOLOE (optional; people masks on small local GPUs only, not used for these twins)</td>
+<td>8.x</td>
+<td>people masks</td>
+<td>AGPL-3.0</td>
+<td>yes, under AGPL terms</td>
+</tr>
+<tr>
+<td>Kaggle, Modal, AI Kosh, Cloudflare, Hugging Face, GitHub Pages</td>
+<td>n/a</td>
+<td>compute, API, storage, hosting</td>
+<td>commercial terms of service</td>
+<td>yes</td>
+</tr>
+</tbody>
+</table>
+<div class="pagebreak"></div>
+
+<h2>Page 5: Own contribution</h2>
+<table>
+<thead>
+<tr>
+<th>Used as-is (open source)</th>
+<th>Written or modified by us</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>COLMAP feature extraction, matching and mappers</td>
+<td>capture SOP and capture guide; frame planner and sharpest-frame picker</td>
+</tr>
+<tr>
+<td>gsplat optimiser and rasteriser</td>
+<td>camera-solve resume (snapshots, restart from the last save) and refill of failed frames from the video</td>
+</tr>
+<tr>
+<td>SAM 3 segmentation</td>
+<td>gravity, floor, axis and scale fitting; laser-scan registration and the merge of solve pieces onto the scan</td>
+</tr>
+<tr>
+<td>three.js and Spark rendering</td>
+<td>trainer configuration, a PyTorch SSIM for GPUs where fused-ssim cannot build, the finite depth loss</td>
+</tr>
+<tr>
+<td>FFmpeg decoding</td>
+<td>10 cm occupancy grid, places lifted from 2D masks to 3D, search, A* routing, minimap</td>
+</tr>
+<tr>
+<td></td>
+<td>the whole web app (walkthrough, collision, places, search, routes), the API, and the worker system that runs jobs on free GPUs</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Consistency.</strong> This abstract, the walkthrough video and the live web app all correspond to repository branch
+<code>round-2</code> (github.com/Ricco-Mallick/ply/tree/round-2); the pipeline code is as of commit <code>8367c72</code>.</p>
+</body></html>

@@ -1,6 +1,6 @@
 DRIVE_FOLDER=https://drive.google.com/drive/folders/15U3Jzm2I6iecKjMpFIm9PIVIUcZcK9Qn
 LIVE_WEB_APP=https://ricco.codes/ply/walk.html?scene=https%3A%2F%2Fply-api.ricco-ply.workers.dev%2Fv1%2Fscenes%2F6efa6bd0-2c3f-4370-8652-b22966cdcffc%2Fscene.json
 GITHUB_REPO=https://github.com/Ricco-Mallick/ply/tree/round-2
-ABSTRACT_PDF=https://drive.google.com/file/d/1aAb7S3lfwp_JAa9QPJM-ef9x4YecNe5j/view
+ABSTRACT_PDF=https://drive.google.com/file/d/1G1MCZo4r884n3VQiqceBIL8kGU-8DKJn/view
 WALKTHROUGH_VIDEO=https://drive.google.com/file/d/1b7Z3TZ5n4boQw2OPE5OgenvHx_Vpt0bp/view
 RAW_CAPTURE_FOLDER=https://drive.google.com/drive/folders/18J3sREcYMvgiP0cBec-hxpUawOjQw5QY
