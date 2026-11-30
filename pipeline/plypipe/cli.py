@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 import traceback
@@ -20,7 +21,7 @@ from pathlib import Path
 
 from plypipe import STAGES, __version__
 from plypipe.log import Log
-from plypipe.util import Ctx, clear_from, is_done, mark_done
+from plypipe.util import PAUSED, Ctx, Paused, clear_from, is_done, mark_done
 
 
 def _stage_fn(name: str):
@@ -90,17 +91,35 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--fps", type=float, help="kept frames per second of video (default: planned from the walk, ~2.2)")
     g.add_argument("--oversample", type=int, default=4, help="candidates per kept frame for the sharpness pick")
     g.add_argument("--max-frames", type=int, help="cap on kept frames (lowers fps for long videos)")
+    g.add_argument("--no-tonemap", action="store_true", help="keep HDR (HLG/PQ) clips' frames as decoded, without tone mapping to SDR")
     g.add_argument("--long-side", type=int, help="working resolution (default: planned from the clips; 1600 for photos)")
     g = r.add_argument_group("label")
     g.add_argument("--no-labels", action="store_true", help="skip the SAM 3 object labelling")
     g.add_argument("--label-frames", type=int, default=120, help="frames SAM 3 looks at (spread over the capture)")
     g.add_argument("--label-threshold", type=float, default=0.5)
+    g = r.add_argument_group("laser scan of the same space (route 8c, see plypipe.scan)")
+    g.add_argument("--scan", help="the scan's points (.npz from scripts/lidar/inspect_e57.py, or a coloured .ply), a path or hf:<key>: "
+                                  "the video is registered onto it, trained against its depth and started from its points")
+    g.add_argument("--no-scan-merge", action="store_true",
+                   help="with --scan, train on the largest camera solve only: do not register the other models of a split "
+                        "solve onto the scan and merge them in (plypipe.pieces)")
+    g = r.add_argument_group("people (SAM 3 masks, see plypipe.people)")
+    g.add_argument("--no-people-mask", action="store_true", help="train on whole frames: do not look for people")
+    g.add_argument("--people-threshold", type=float, default=0.4, help="SAM 3 score for a person")
+    g.add_argument("--mask-prompts", default="person", help="comma-separated SAM 3 prompts masked out of the solve and the training: "
+                                                            "people, and anything that moved while filming (\"person,ceiling fan\")")
+    g.add_argument("--mask-backend", choices=["auto", "sam3", "yolo"], default="auto",
+                   help="auto: SAM 3 where the GPU holds it, YOLO (YOLOE text prompts, else COCO YOLO11-seg) where it does not")
+    g.add_argument("--people-max-share", type=float, default=0.45, help="drop a frame that is more than this share person")
     g = r.add_argument_group("sfm")
     g.add_argument("--features", choices=["aliked", "aliked-lg", "sift"], default="aliked",
                    help="aliked: COLMAP's own (needs a pycolmap with ONNX; SIFT otherwise). aliked-lg: ALIKED + LightGlue "
                         "in PyTorch (GPU). sift: classic")
     g.add_argument("--matcher", choices=["auto", "sequential", "exhaustive", "vocabtree"], default="auto")
     g.add_argument("--no-loop-detection", action="store_true", help="sequential matching without retrieval loop closure")
+    g.add_argument("--loop-period", type=int, default=10, help="sequential: every Nth frame looks for matches elsewhere in the capture "
+                                                               "(1 for clips filmed apart that must join)")
+    g.add_argument("--loop-images", type=int, default=50, help="sequential: look-alike frames each loop check retrieves")
     g.add_argument("--sfm-part", choices=["all", "match"], default="all",
                    help="match: stop the sfm stage after features and matching (the GPU half of a split solve); "
                         "map the database later with --reuse-matches")
@@ -114,6 +133,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="lens model for SfM: OPENCV for wide action cams (DJI, GoPro), OPENCV_FISHEYE beyond ~150 deg")
     g.add_argument("--exhaustive-max", type=int, default=250, help="auto: exhaustive up to this many frames")
     g.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
+    r.add_argument("--no-growth", action="store_true",
+                   help="train once at the planned start instead of growing the splats round by round while the held-out views "
+                        "improve (plypipe.growth)")
+    r.add_argument("--device-profile", choices=["auto", "off"], default="auto",
+                   help="auto: measure this machine's GPU and RAM and hold the plan inside them (splat cap, packed mode, "
+                        "loader workers, SAM 3 off on small cards; plan.json['device']). off: plan as on a big cloud GPU")
     # no argparse default: an explicit choice beats the automatic one (ordered video of --incremental-min frames or
     # more goes straight to the incremental mapper), and a default would look explicit
     g.add_argument("--mapper", choices=["global", "incremental", "hierarchical", "keyframes"],
@@ -171,8 +196,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "training views, fold it into the splats, and train on for STEPS with no appearance model, so the viewer "
                         "shows the photos' brightness (A/B option; 0 folds without the steps)")
     g.add_argument("--random-bkgd", action="store_true", help="random training backgrounds: no see-through splats")
-    g.add_argument("--scale-mcmc", action="store_true",
-                   help="scale gsplat's MCMC noise and scale_reg to the room size (A/B: no gain measured on Dr Johnson)")
+    g.add_argument("--no-scale-mcmc", dest="scale_mcmc", action="store_false", default=True,
+                   help="leave MCMC's position noise and scale regulariser at gsplat's values for a normalised world. By default they follow the median camera distance: training runs in metres, and unscaled noise is that distance squared too strong (a 5 m classroom block: 25x, which scattered and faded 99%% of the splats over a 15k-step run, 9.8 dB held-out)")
+    g.add_argument("--scale-mcmc", dest="scale_mcmc", action="store_true", help=argparse.SUPPRESS)  # the old opt-in, now the default
     g.add_argument("--antialiased", dest="antialiased", action="store_true", default=True,
                    help="antialias the splats while training (on by default; --no-antialias turns it off)")
     g.add_argument("--no-antialias", dest="no_antialias", action="store_true",
@@ -240,6 +266,13 @@ def _priors_main(a) -> int:  # noqa: ANN001
 
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
+    if os.environ.get("PLY_PDEATHSIG") == "1":  # started by a worker: if the worker dies, stop (training saves first)
+        try:
+            import ctypes
+            import signal
+            ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)
+        except Exception:
+            pass
     if a.cmd == "rescale":
         from plypipe import rescale
         return rescale.main(a)
@@ -259,6 +292,8 @@ def main(argv: list[str] | None = None) -> int:
     order = list(STAGES)
     lo = order.index(a.only or a.from_stage or "frames")
     hi = order.index(a.only or a.until or "export")  # the splat is the product: the three.js twin/mesh is opt-in
+    if opts.get("device_profile", "auto") != "off":
+        _device_profile(ctx, order[lo:hi + 1])
     if a.force:
         clear_from(ctx, order[order.index(a.force):])
     (out / "job.json").write_text(json.dumps({"input": str(a.input), "opts": opts, "version": __version__}, indent=2, default=str))
@@ -272,6 +307,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             fn = _stage_fn(name)
             report = fn(ctx, a.input) if name == "frames" else fn(ctx)
+        except Paused as e:  # saved and stopped on request: run the same command again to continue
+            log.emit(name, "paused", f"{e}. Run the same command again to continue from the restore point")
+            return PAUSED
         except Exception as e:  # report and stop; the next run resumes here
             log.emit(name, "error", str(e), trace=traceback.format_exc()[-2000:])
             return 1
@@ -292,6 +330,29 @@ def main(argv: list[str] | None = None) -> int:
             log.emit("verify", "error", "quality gate failed: this twin should not be published")
             return 1
     return 0
+
+
+def _device_profile(ctx: Ctx, stages: list[str]) -> None:
+    """Measure this machine (plypipe.device) and record its ceilings in plan.json for the stages to read. Every
+    invocation measures again: a job resumed on another PC plans for that PC."""
+    from plypipe import device, plan
+    dp = device.device_plan(device.probe(ctx.out))
+    plan.write(ctx.out, "device", dp)
+    ctx.log.emit("plan", "progress", f"device: {dp['why']}")
+    if not dp["sam3"] and dp["trainable"] and ctx.opts.get("mask_backend", "auto") == "auto" and "sfm" in stages:
+        ctx.log.emit("plan", "progress", "people masks with YOLO: SAM 3 does not fit this GPU")
+    if not dp["sam3"]:
+        # labels (SAM 3 object labelling) have no YOLO path yet; people masks do (plypipe.people_yolo) unless there is no GPU
+        skip = [("no_labels", "label", "SAM 3 labels")] + ([] if dp["trainable"] else [("no_people_mask", "sfm", "people masks")])
+        for key, stage, what in skip:
+            # masks made earlier on a bigger card (Kaggle coverage run, then train here) are still used: they cost nothing now
+            made = key == "no_people_mask" and (ctx.out / "masks" / "people.json").is_file()
+            if stage in stages and not ctx.opts.get(key) and not made:
+                ctx.opts[key] = True
+                ctx.log.emit("plan", "warn", f"{what} skipped: SAM 3 does not fit this GPU (run that stage on a bigger card, "
+                                             "or pass --device-profile off to try anyway)")
+    if not dp["trainable"] and "train" in stages:
+        ctx.log.emit("plan", "warn", "this machine cannot train: stop with --until occupancy and train elsewhere")
 
 
 if __name__ == "__main__":

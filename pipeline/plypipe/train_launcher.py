@@ -38,7 +38,7 @@ def build_config(st, data: str, result: str, preset: str, ppisp: bool | None, an
                  iterations: int | None = None, sh_degree: int | None = None, cap_max: int | None = None,
                  holdout: int = 0, pose_opt: bool = False, depth_loss: bool = False, world_scale: float | None = None,
                  bilateral_grid: bool = False, random_bkgd: bool = False, opacity_reg: float = OPACITY_REG, holdout_block: int = 0,
-                 from_splats: int = 0, exposure_affine: bool = False):
+                 from_splats: int = 0, exposure_affine: bool = False, grow_cap: int = 0):
     p = dict(PRESETS[preset])
     # the capture app's advanced settings: explicit values win over the preset
     for k, v in (("max_steps", iterations), ("sh_degree", sh_degree), ("cap_max", cap_max)):
@@ -46,6 +46,8 @@ def build_config(st, data: str, result: str, preset: str, ppisp: bool | None, an
             p[k] = v
     if from_splats:  # a fine-tune (plypipe.finetune): the cap is the model's own count, so MCMC moves splats and adds none
         p["cap_max"] = from_splats
+        if grow_cap and grow_cap > from_splats:  # a growth round: MCMC adds splats (where the error is) up to grow_cap
+            p["cap_max"] = int(grow_cap)
     use_ppisp = p["ppisp"] if ppisp is None else ppisp
     steps = p["max_steps"]
     # world_scale: the median camera distance in metres. The MCMC recipe (noise_lr 5e5, scale_reg 0.01) is tuned
@@ -126,6 +128,7 @@ def build_config(st, data: str, result: str, preset: str, ppisp: bool | None, an
                  **({"opacityReg": opacity_reg} if opacity_reg != OPACITY_REG else {}),
                  **({"holdoutBlock": holdout_block} if holdout_block else {}),
                  **({"fromSplats": from_splats} if from_splats else {}),
+                 **({"growCap": int(grow_cap)} if from_splats and grow_cap and grow_cap > from_splats else {}),
                  **({"exposureAffine": True} if exposure_affine and getattr(cfg, "post_processing", None) == "bilateral_grid" else {})}
 
 
@@ -144,6 +147,28 @@ def depth_l1_loss(pred_depth, gt_depth, scene_scale: float = 1.0):
     disp = torch.where(seen, 1.0 / torch.where(seen, pred_depth, torch.ones_like(pred_depth)), torch.zeros_like(pred_depth))
     disp_gt = torch.where(known, 1.0 / torch.where(known, gt_depth, torch.ones_like(gt_depth)), torch.zeros_like(gt_depth))
     return torch.nn.functional.l1_loss(disp, disp_gt) * scene_scale
+
+
+_INLINE_153 = """                disp = torch.where(depths > 0.0, 1.0 / depths, torch.zeros_like(depths))
+                disp_gt = 1.0 / depths_gt  # [1, M]
+                depthloss = F.l1_loss(disp, disp_gt) * self.scene_scale
+"""
+
+
+def _inline_depth_loss_to_function(path: str) -> bool:
+    """gsplat 1.5.3 (the Kaggle training venv) writes the depth loss inline instead of calling depth_l1_loss, so there
+    is nothing to replace and its where(depth > 0, 1 / depth, 0) turns splats NaN. Rewrite those three lines into a call
+    of a module-level depth_l1_loss, which main() then points at the finite version above. Returns True if it patched."""
+    if not os.path.isfile(path):
+        return False
+    src = open(path).read()
+    if "def depth_l1_loss" in src or _INLINE_153 not in src:
+        return False
+    src = src.replace(_INLINE_153, "                depthloss = depth_l1_loss(depths, depths_gt, self.scene_scale)\n")
+    src += "\n\ndef depth_l1_loss(pred_depth, gt_depth, scene_scale=1.0):  # plypipe.train_launcher replaces this\n    raise NotImplementedError\n"
+    open(path, "w").write(src)
+    print("[train] gsplat 1.5.3: inline depth loss rewritten to the finite depth_l1_loss", flush=True)
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -168,12 +193,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--depth-loss", action="store_true")
     ap.add_argument("--lidar-depth", help="lidar.json of an iPhone LiDAR capture: its measured depth maps feed the depth loss "
                                           "(dense, confident pixels) instead of the sparse track points; implies --depth-loss")
+    ap.add_argument("--masks", help="folder of <image>.png keep-masks (plypipe.people: black on people); masked pixels get no loss")
+    ap.add_argument("--init-points", help="npz of points + colors (scene frame) added to the camera-solve points the gaussians start "
+                                           "from (plypipe.scan: a laser scan); thinned to half the splat cap")
     ap.add_argument("--bilateral-grid", action="store_true")
     ap.add_argument("--exposure-affine", action="store_true", help="the bilateral grid at 1x1x1: one affine colour transform per photo")
     ap.add_argument("--random-bkgd", action="store_true")
     ap.add_argument("--from-ply", help="fine-tune: start from this trained model instead of the SfM points, the splat cap at its own "
                                        "count (its SH is cut to --sh-degree)")
+    ap.add_argument("--grow-cap", type=int, help="with --from-ply: let MCMC add splats up to this many (a growth round, plypipe.growth)")
     ap.add_argument("--world-scale", type=float, help="median camera distance (scene units): MCMC noise/scale_reg follow it")
+    ap.add_argument("--restore", help="folder for restore points: autosave every PLY_AUTOSAVE_MIN minutes, save-and-exit on a signal (plypipe.restore)")
+    ap.add_argument("--resume", action="store_true", help="continue from the restore point in --restore when its settings match")
+    ap.add_argument("--packed", action="store_true", help="gsplat's packed rasterisation: less VRAM, a little slower (plypipe.device)")
+    ap.add_argument("--loader-workers", type=int, help="DataLoader worker processes (gsplat hard-codes 4; each is a process holding RAM)")
     ap.add_argument("--dry-run", action="store_true",
                     help="everything except the GPU work: import the trainer, build the config, load the scene with gsplat's parser")
     a = ap.parse_args(argv)
@@ -187,20 +220,30 @@ def main(argv: list[str] | None = None) -> int:
             stub.fused_ssim = lambda *x, **k: None
             sys.modules["fused_ssim"] = stub
 
+    if not a.dry_run:  # Kaggle's CUDA 13 cannot build fused-ssim: the same SSIM in plain PyTorch (plypipe.ssim_fallback)
+        import importlib.util
+        if importlib.util.find_spec("fused_ssim") is None:
+            from plypipe import ssim_fallback
+            sys.modules["fused_ssim"] = ssim_fallback
+            print("[train] fused-ssim is not installed: using the PyTorch SSIM (plypipe.ssim_fallback)", flush=True)
+
     index = evalsplit.read_index(os.path.abspath(a.frames_index)) if a.frames_index else None
     start = None
     if a.from_ply:
         start = finetune.read_splats(os.path.abspath(a.from_ply), PRESETS[a.preset]["sh_degree"] if a.sh_degree is None else a.sh_degree)
     sys.path.insert(0, os.path.abspath(a.examples))
     os.chdir(a.examples)  # simple_trainer imports sibling modules (datasets, utils, gsplat_viewer)
+    if a.depth_loss:
+        _inline_depth_loss_to_function(os.path.join(os.path.abspath(a.examples), "simple_trainer.py"))
     import simple_trainer as st  # noqa: E402
 
     cfg, summary = build_config(st, os.path.abspath(a.data), os.path.abspath(a.result), a.preset, a.ppisp, a.antialiased,
                                 a.iterations, a.sh_degree, a.cap_max, a.holdout, a.pose_opt, a.depth_loss, a.world_scale,
                                 a.bilateral_grid, a.random_bkgd, a.opacity_reg, a.holdout_block, len(start["means"]) if start else 0,
-                                exposure_affine=a.exposure_affine)
+                                exposure_affine=a.exposure_affine, grow_cap=a.grow_cap or 0)
     block = None
-    patched = [flag for flag, on in (("--holdout-block", a.holdout_block), ("--depth-loss", a.depth_loss), ("--from-ply", start)) if on]
+    patched = [flag for flag, on in (("--holdout-block", a.holdout_block), ("--depth-loss", a.depth_loss), ("--from-ply", start),
+                                     ("--masks", a.masks), ("--init-points", a.init_points)) if on]
     if patched:
         import torch
         if not a.dry_run and torch.cuda.device_count() > 1:  # gsplat would spawn workers that do not see the patch
@@ -215,11 +258,35 @@ def main(argv: list[str] | None = None) -> int:
         from plypipe import lidar_depth
         stats = lidar_depth.install(st, os.path.abspath(a.lidar_depth))
         summary["lidarDepth"] = {"maps": stats["maps"], "samplesPerView": lidar_depth.SAMPLES, "rangeM": [lidar_depth.NEAR, lidar_depth.FAR]}
+    if a.init_points and not start:
+        summary["initPoints"] = install_init(st, os.path.abspath(a.init_points), int(cfg.strategy.cap_max))
+    if a.masks:  # after the LiDAR wrapper, so its dense depth samples are filtered too
+        from plypipe import people
+        mstats = people.install(st, os.path.abspath(a.masks))
+        summary["peopleMasks"] = {"masks": mstats["masks"]}
     if start:
         if not hasattr(st, "create_splats_with_optimizers"):  # nothing to wrap: the run would start from the SfM points
             raise SystemExit("--from-ply: simple_trainer has no create_splats_with_optimizers to start from a model (check the gsplat pin)")
         finetune.install(st, start)
+    if a.packed and hasattr(cfg, "packed"):
+        cfg.packed = True
+        summary["packed"] = True
+    # Taming 3DGS's visible Adam: only splats in the current view are updated. With plain Adam the opacity and scale
+    # regularisers reach every splat every step, and Adam's normalisation turns that tiny gradient into a full-rate step
+    # for splats out of view. In a multi-room capture most splats are out of view most of the time: their opacity drains
+    # and MCMC relocated ~99% of them every 100 steps (classroom test A, 30 Nov 2026: 3.47M of 3.5M at step 13,600).
+    # visible Adam (only splats in view are updated) is the default since 30 Nov 2026: with plain Adam, out-of-view
+    # splats in a multi-room capture drained and MCMC relocated almost all of them (classroom 20.1 dB -> 23.45 dB).
+    if os.environ.get("PLY_VISIBLE_ADAM", "1") == "1" and hasattr(cfg, "visible_adam"):
+        cfg.visible_adam = True
+        summary["visibleAdam"] = True
+    if a.loader_workers is not None:
+        summary["loaderWorkers"] = limit_loader_workers(st, a.loader_workers)
     cfg.adjust_steps(cfg.steps_scaler)
+    if a.restore and not a.dry_run:
+        from plypipe import restore
+        key = os.environ.get("PLY_RESTORE_KEY") or restore.restore_key(sys.argv[1:])
+        summary["restore"] = restore.install(st, cfg, os.path.abspath(a.restore), a.resume, key)
     os.makedirs(a.result, exist_ok=True)
     with open(os.path.join(a.result, "ply_preset.json"), "w") as f:
         json.dump(summary, f, indent=2)
@@ -230,6 +297,9 @@ def main(argv: list[str] | None = None) -> int:
         item = ds[0]
         found = {"images": len(parser.image_names), "trainImages": len(ds), "points": int(len(parser.points)),
                  "imageShape": list(item["image"].shape), "sceneScale": float(parser.scene_scale)}
+        if a.masks:  # how much of the training views the people masks take out
+            shares = [1.0 - float(ds[i]["mask"].float().mean()) for i in range(len(ds)) if "mask" in ds[i]]
+            found.update(maskedViews=len(shares), maskedShareMean=round(sum(shares) / len(shares), 4) if shares else 0.0)
         if a.holdout_block:
             found.update(valImages=len(st.Dataset(parser, split="val")), blockImages=len(st.Dataset(parser, split="block")),
                          block=block["block"])
@@ -239,7 +309,58 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"plyTrainDryRun": found}), flush=True)
         return 0
     st.cli(st.main, cfg, verbose=True)
+    try:  # what the run really used: calibrates plypipe.device's per-splat estimate on small cards
+        import torch
+        if torch.cuda.is_available():
+            summary["peakVramGB"] = round(torch.cuda.max_memory_allocated() / 2**30, 2)
+            # reserved is what the allocator held, and what runs out first: the gap to allocated is fragmentation
+            summary["peakReservedGB"] = round(torch.cuda.max_memory_reserved() / 2**30, 2)
+            summary["vramTotalGB"] = round(torch.cuda.get_device_properties(0).total_memory / 2**30, 2)
+            with open(os.path.join(a.result, "ply_preset.json"), "w") as f:
+                json.dump(summary, f, indent=2)
+    except Exception:
+        pass
     return 0
+
+
+def limit_loader_workers(st, workers: int) -> int:
+    """simple_trainer builds its DataLoader with num_workers=4 inline; wrap the class it sees so the count follows RAM."""
+    import torch
+    base = torch.utils.data.DataLoader
+    n = max(0, int(workers))
+
+    class Loader(base):
+        def __init__(self, *args, **kw):
+            if "num_workers" in kw:
+                kw["num_workers"] = min(kw["num_workers"], n)
+                if n == 0:
+                    kw.pop("persistent_workers", None)
+            super().__init__(*args, **kw)
+
+    mod = getattr(st, "torch", None)
+    if mod is not None:
+        mod.utils.data.DataLoader = Loader
+    return n
+
+
+def install_init(st, path: str, cap: int) -> dict:
+    """Wrap create_splats_with_optimizers so the parser's points gain the scan's (at most half the cap, so MCMC still
+    has room to add splats where the scan has holes)."""
+    import numpy as np
+    z = np.load(path)
+    pts, cols = np.asarray(z["points"], np.float32), np.asarray(z["colors"], np.uint8)
+    keep = max(1, cap // 2)
+    if len(pts) > keep:
+        pick = np.random.default_rng(0).choice(len(pts), keep, replace=False)
+        pts, cols = pts[pick], cols[pick]
+    orig = st.create_splats_with_optimizers
+
+    def create(parser, *args, **kw):
+        parser.points = np.concatenate([np.asarray(parser.points, np.float32), pts])
+        parser.points_rgb = np.concatenate([np.asarray(parser.points_rgb, np.uint8), cols])
+        return orig(parser, *args, **kw)
+    st.create_splats_with_optimizers = create
+    return {"points": int(len(pts)), "file": os.path.basename(path)}
 
 
 if __name__ == "__main__":
