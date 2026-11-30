@@ -51,6 +51,12 @@ Model weights
   military and ITAR-restricted uses). Redistributing the weights or a container image that
   contains them means shipping that licence too.
 
+Ultralytics YOLO11 / YOLOE (optional; not bundled)
+  Used only by plypipe/people_yolo.py, which masks people on small local GPUs where SAM 3 does
+  not fit. It runs as a separate process and the package is installed by the user; neither
+  submitted Round 2 twin used it. Licence: AGPL-3.0 (commercial use allowed under AGPL terms;
+  an Ultralytics Enterprise licence is the alternative). https://github.com/ultralytics/ultralytics
+
 Services
 --------
 Cloudflare Workers/D1, Modal, Backblaze B2, Hugging Face Hub and Kaggle are used as services
