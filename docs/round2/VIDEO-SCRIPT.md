@@ -1,6 +1,6 @@
 # Round 2 video: `walkthrough_video_TM-18D1E070E23.mp4`
 
-About **4:45** (the limit is 3:00 to 5:00). Your voice, recorded by you. No AI voice anywhere: the rules disqualify
+About **4:58**, right at the limit (3:00 to 5:00). If a take runs long, trim section 2 first; never section 4. Your voice, recorded by you. No AI voice anywhere: the rules disqualify
 it (round one's voice-over was generated, so this matters).
 
 How this works: you film yourself saying each part in the place listed, phone or laptop camera is fine, landscape.
@@ -44,8 +44,8 @@ the twin.
 > ceiling fan.
 > The camera solving step used to lose everything if it crashed. Now it saves as it goes, and if some frames
 > don't fit, it goes back to the video and cuts new frames from that spot.
-> And there's a lot more under the hood. Training can stop and resume at the exact step, and we built a worker
-> system so any free GPU we can find, Kaggle, a college machine, a friend's PC, can pick up a job."
+> And there's a lot more under the hood. Training can stop and resume at the exact step, and jobs run on whatever
+> free GPU we can find, like Kaggle or AI Kosh."
 
 **I cut in** (3 to 4 s each): the room split on the minimap, a stairs/floors view, the iPhone LiDAR capture card,
 the office scan with the video cameras placed on it, a people mask over a frame, the camera solve's progress bar,
@@ -120,7 +120,7 @@ the per-clip sharpness as a bar chart; then `[[test A result: the same twin with
 
 ---
 
-## 6. What's not done yet (4:00 to 4:15)
+## 6. What's not done yet (4:00 to 4:30)
 
 **You:** same spot.
 
@@ -128,13 +128,18 @@ the per-clip sharpness as a bar chart; then `[[test A result: the same twin with
 > We showed AR navigation on Android last round, but it was never properly tested on a real phone, so it's switched
 > off for this round until it is.
 > The laser plus video merge works, but it's still in development, and five of the office clips didn't connect, so
-> I'll film the office again."
+> I'll film the office again.
+> And we're building a local version of the pipeline. You unzip it on any Windows PC with a graphics card, double-click
+> start, it sets itself up for that machine, and it joins in and takes jobs. So a college lab or a friend's laptop
+> can train twins too, not just cloud GPUs. It also grows the model for as long as it keeps getting better, instead of
+> stopping at a fixed cap. It's written, but we haven't run it on a real PC yet, so it's in development."
 
-**I cut in:** the AR button greyed out with "next round" on it, the office twin with the gaps circled.
+**I cut in:** the AR button greyed out with "next round" on it, the office twin with the gaps circled, then the
+`start.bat` window and the pairing code screen (a screen capture of the scripts, labelled "in development").
 
 ---
 
-## 7. What's next (4:15 to 4:38)
+## 7. What's next (4:30 to 4:50)
 
 **You:** outside, or walking down a corridor.
 
@@ -149,7 +154,7 @@ arrow on the floor, a "slow down" warning on a phone screen.
 
 ---
 
-## 8. Close (4:38 to 4:48)
+## 8. Close (4:50 to 4:58)
 
 **You:** same place as the opening, in the corridor.
 
@@ -169,9 +174,9 @@ arrow on the floor, a "slow down" warning on a phone screen.
 | 3 | classroom doorway, DJI in hand | "how I filmed it" | 20 s |
 | 4 | none, voice only | the twin demo, read while watching the screen recording | 100 s |
 | 5 | desk, looking at the camera | quality | 45 s |
-| 6 | same desk | not done yet | 15 s |
-| 7 | outside or a corridor | what's next | 23 s |
-| 8 | corridor again | close | 10 s |
+| 6 | same desk | not done yet, including the local pipeline | 30 s |
+| 7 | outside or a corridor | what's next | 20 s |
+| 8 | corridor again | close | 8 s |
 
 Tips: quiet room, phone mic close to your mouth, record each part 2 or 3 times and I'll pick the best take. If you
 stumble, pause and say the sentence again; I cut the stumble out. Send me the files as they are.
