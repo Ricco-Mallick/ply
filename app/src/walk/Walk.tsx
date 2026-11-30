@@ -65,6 +65,7 @@ export function Walk() {
   useEngine(engine);
   // cinematic tour: the pipeline's keyframes, or ones made from the walkable floor
   const [measured, setMeasured] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(true);
   const shell = useShell(base);
   const [tour, setTour] = useState<Tour | null>(null); const [, tourTick] = useState(0); const [views, setViews] = useState(false);
   useEffect(() => {
@@ -173,12 +174,19 @@ export function Walk() {
       {engine && entered && locOpen && <LocationPanel api={placesApi} onClose={() => setLocOpen(false)} />}
       {engine && entered && cmpOpen && manifest?.heldOut?.length && <CompareView engine={engine} list={manifest.heldOut} onClose={() => setCmpOpen(false)} />}
       {engine && entered && <Minimap engine={engine} manifest={manifest} extras={{ ...mapX, rooms: rooms?.rooms }} />}
+      {entered && manifest?.notice && noticeOpen && (
+        <div className="demo-note scene-notice" role="note">
+          <button className="scene-notice-x" aria-label="Close this note" onClick={() => setNoticeOpen(false)}>×</button>
+          {manifest.notice.title && <b>{manifest.notice.title}. </b>}{manifest.notice.text}
+        </div>
+      )}
       {engine && entered && roomHere && (rooms?.rooms.length ?? 0) > 1 && <div className="room-chip mono" role="status">{roomHere.name} · {roomHere.areaM2} m²</div>}
 
       <div className={`gate ${entered ? 'gone' : ''}`}>
         <div className="gate-inner">
           <div className="wide eyebrow">Walkthrough</div>
           <h1>{manifest?.name ?? 'Loading the space'}</h1>
+          {manifest?.notice && <p className="gate-notice">{manifest.notice.title && <b>{manifest.notice.title}. </b>}{manifest.notice.text}</p>}
           {err ? <p className="err" role="alert">{err}. Check the scene link or try again.</p> : (
             <>
               <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((s?.progress ?? 0) * 100)} aria-label="Loading the space"><i style={{ transform: `scaleX(${s?.progress ?? 0})` }} /></div>
