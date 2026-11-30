@@ -79,7 +79,7 @@ a laser scan of the same room. In the browser you walk with WASD and the mouse, 
 place to read what it is, search for a place by name, and follow a walking route that goes around desks and through
 doorways, never through a wall. Approach: <strong>hybrid</strong>. A Gaussian splat gives the photoreal view, and a 10 cm occupancy
 grid built from the same solve gives the walkable floor that routing runs on. Hardware: one handheld camera (DJI Osmo Action 5 Pro); processing
-on free cloud GPUs (Kaggle T4) and one paid run on Modal.</p>
+on free cloud GPUs (Kaggle T4, AI Kosh) and Modal's free monthly credit.</p>
 <p><strong>Architecture.</strong></p>
 <pre><code> 1 Capture        2 Frames          3 Camera solve       4 Align + floor        5 Splat             6 Places + nav        7 Web app
  handheld walk -&gt; sharpest frame -&gt; COLMAP 4.2 SIFT,  -&gt; gravity, floor, scale -&gt; gsplat, MCMC  -&gt; SAM 3 places,      -&gt; three.js + Spark,
