@@ -1,130 +1,190 @@
-# Round 2 narrated video: `walkthrough_video_<TeamID>.mp4`
+# Round 2 video: `walkthrough_video_TM-18D1E070E23.mp4`
 
-Target **4:30**, hard limits 3:00 to 5:00. 1920 × 1080, 30 fps. Your own voice, recorded by you: no AI or text-to-speech
-voice anywhere, the rules eliminate for it. The organisers' README asks for two halves, and this follows it:
+About **4:45** (the limit is 3:00 to 5:00). Your voice, recorded by you. No AI voice anywhere: the rules disqualify
+it (round one's voice-over was generated, so this matters).
 
-1. **Approach**: the capture SOP on the phone, the reconstruction pipeline, the tools used, our own contribution.
-2. **Final 3D model** in the live web app: WASD + mouse walkthrough across all rooms, minimap position, clicking a place
-   to see its label, search, and the obstacle-avoiding path.
+How this works: you film yourself saying each part in the place listed, phone or laptop camera is fine, landscape.
+Everything else (screen recordings of the twin, raw footage, titles, captions, music, the cut) is on my side.
+Say it like you'd explain it to a friend. You don't have to match the words exactly; keep the numbers right.
 
-Every number in `[[double brackets]]` comes from tonight's runs. Fill it from that twin's `report.json` before recording,
-and read it off a sheet: do not recall numbers on camera.
+Numbers in `[[brackets]]` get filled in once the classroom test runs finish (around 2 pm).
 
-## Before you record
+Checked against the round 1 submission (abstract and voice-over, 1 Nov): search, routes around furniture, the
+minimap and automatic places were already in round 1, so this script doesn't call them new. What it calls new is
+what the 296 commits since then added.
 
-| # | What |
-|---|---|
-| 1 | **Capture clips.** 8 to 10 s from the raw classroom clips (`R01…` in `raw_capture/`), straight from the camera, not re-enacted. |
-| 2 | **Classroom twin loaded** in `ricco.codes/ply/walk.html?scene=…/[[classroom job id]]/scene.json`. Load once, wait for the splat to settle, reload before the take so the first frame is sharp. |
-| 3 | **Office twin** in a second tab, same treatment. |
-| 4 | **Search term rehearsed.** Pick a place in the classroom twin that sits in a *different room* from where you stand, so the route crosses a doorway: `[[place name]]`. |
-| 5 | **Audio.** Laptop or phone mic close to you, quiet room, fan off. Record voice separately from the screen if you can: a cough then costs one line, not the take. |
-| 6 | **Screen.** 100% zoom, bookmarks bar hidden, do-not-disturb on, cursor still except when clicking. |
+---
 
-## Part 1: approach (0:00 to 2:00)
+## 1. Cold open (0:00 to 0:20)
 
-### 1. 0:00 to 0:15, who and what
+**You:** standing in the corridor between the two classrooms, camera in hand.
 
-Picture: 8 s of a raw classroom clip, then a hard cut to the twin, standing still in the first room.
+> "In round one we showed you one room you could walk around in your browser.
+> This time I walked our whole classroom block. Two classrooms and the corridor, in one go.
+> Let me show you what it turned into."
 
-> "We're team Ply. This is our college's classroom block, filmed by walking through it once with a handheld camera.
-> And this is the same block, as a 3D twin you can walk in a browser. Everything you'll see came out of that footage."
+**I cut in:** 3 seconds of your raw DJI footage going through the doorway, then a hard cut to the same doorway in
+the twin.
 
-### 2. 0:15 to 0:50, capture SOP
+---
 
-Picture: two or three raw-capture frames side by side (a doorway, a corner sweep, the ceiling), then the SOP page.
+## 2. What we promised, and what's new (0:20 to 1:15)
 
-> "The capture follows a fixed routine, written up as our SOP. Exposure and focus locked, 4K, lights on, walking slowly
-> at chest height. Every room gets a loop along its walls with the camera pointed slightly inward, then a slow sweep of
-> each corner. We cross each doorway on camera without stopping, so the next room overlaps the last one. That overlap
-> is what lets [[N]] separate clips solve as one building instead of [[N]] islands. One clip per room, logged in
-> capture_log.csv."
+**You:** at your desk, laptop open behind you.
 
-### 3. 0:50 to 1:35, the pipeline
+> "At the end of round one we said two things were next: more rooms in one map, and using a phone's depth sensor.
+> Both are in now.
+> The pipeline splits a floor into rooms, it handles more than one floor, and you can walk between them.
+> And it takes iPhone LiDAR recordings, so the depth is measured, not guessed.
+>
+> We also started merging a proper laser scan with normal video. Last time the scan was a separate point cloud.
+> Now the video gets placed onto the scan and they train as one model.
+>
+> People walking through your shot get masked out now, so they don't end up as ghosts. Same for a spinning
+> ceiling fan.
+> The camera solving step used to lose everything if it crashed. Now it saves as it goes, and if some frames
+> don't fit, it goes back to the video and cuts new frames from that spot.
+> And there's a lot more under the hood. Training can stop and resume at the exact step, and we built a worker
+> system so any free GPU we can find, Kaggle, a college machine, a friend's PC, can pick up a job."
 
-Picture: the pipeline diagram from the abstract, then the job's status page with the stages ticking, then back to the twin.
+**I cut in** (3 to 4 s each): the room split on the minimap, a stairs/floors view, the iPhone LiDAR capture card,
+the office scan with the video cameras placed on it, a people mask over a frame, the camera solve's progress bar,
+the Kaggle job list.
 
-> "Here's what happens to the video. First, frames: it measures how fast I walked and keeps the sharpest frame every
-> fraction of a second: [[frames]] frames from [[clips]] clips. Then structure from motion with COLMAP: it solves where
-> the camera was for [[registered]] of them, at [[px]] pixels of error. It finds the floor, levels the model, and gets
-> real-world scale from the height I held the camera at. Then it builds a walking grid at ten centimetres, finds the
-> objects with SAM 3, and trains a Gaussian splat with gsplat. The classroom took [[hours]] hours on one free T4 GPU."
+---
 
-If you show the office here too, add one line:
+## 3. How I filmed it (1:15 to 1:35)
 
-> "For the office we also had a laser scan of the same room. The video is registered onto the scan, so the twin gets
-> the scanner's geometry and the camera's colour, and it's one model, not two."
+**You:** in a classroom doorway, holding the DJI like you did when filming.
 
-### 4. 1:35 to 2:00, tools and what's ours
+> "The capture is about eleven minutes of video, nine clips, on a DJI Osmo Action 5 Pro.
+> I walked every wall, panned the corners, and crossed every doorway on camera so the rooms connect.
+> The pipeline picked fourteen hundred and forty-seven sharp frames out of it, and placed every single one of
+> them in one model."
 
-Picture: the attribution table, then the repo on GitHub.
+**I cut in:** a sped-up strip of the raw clips, then the contact sheet of all 1,447 frames filling the screen.
 
-> "The heavy lifting uses open-source tools that allow commercial use: COLMAP, gsplat, SAM 3, three.js, the Spark splat
-> renderer and Recast for navigation. Credits are in the README. What we wrote is everything around them: the capture
-> guide, the frame picker, the floor and scale fitting, the walking grid, the places and search, the route planner,
-> the whole web app, and the worker system that runs all of this on free GPUs and never loses a camera solve when one
-> crashes."
+---
 
-## Part 2: the twin (2:00 to 4:15)
+## 4. The twin (1:35 to 3:15)
 
-### 5. 2:00 to 2:45, walking every room
+**You:** voice only. This whole part is screen recording.
 
-Picture: walk with W and the mouse from the first room, through a doorway, into the next, and on through every room.
-Keep the minimap visible in the corner.
+> "Here it is in the browser. No install.
+> I walk with W A S D and look around with the mouse. The map in the corner is now a real top view of the
+> building, and that dot is me. Watch it as I go through the door into the next classroom."
 
-> "This is the twin, in the browser, no install. I walk with W A S D and look with the mouse, like a game. The map in
-> the corner is the building from above, and the dot is me: watch it move as I go through this door into the next
-> classroom. [[N]] rooms, [[area]] square metres, all from one walk."
+**I cut in:** walking from classroom one, through the corridor, into classroom two. Minimap visible the whole time.
 
-Walk every room once, even briefly: the rules ask for complete rooms, and the judges check.
+> "Every label is a place it found on its own. Click one and you get its card."
 
-Then, still walking, one honest line about the look:
+**I cut in:** clicking a bench and a blackboard, the info card opening (avoid the benches labelled "Pew": the label list came from the chapel).
 
-> "You'll notice it's soft up close. We didn't get GPU credits from the organisers this round, so this was trained on
-> a budget: free Kaggle GPUs and a few dollars of our own cloud credit, about a fifth of the training a building this
-> size normally gets. The layout, the places and the routes don't depend on that. With a proper GPU budget, the same
-> pipeline gives a much sharper twin."
+> "This round is about search and routes, and now they work across rooms. Say I want the blackboard in the other
+> classroom. I search, pick it, and the route goes out of this room, down the corridor and through the other door.
+> It keeps a body's width away from desks and walls. Take me there, and it walks me over."
 
-### 6. 2:45 to 3:15, places
+**I cut in:** Ctrl+K, typing "Blackboard 2" (it sits in the other classroom), the route drawn on the floor and on the map, Take me there playing to the end.
 
-Picture: hover or click two places (a door, a desk or board), so the label card shows the class and the confidence.
+> "If something's missing, I can tag it myself, and it's saved for everyone who opens the twin.
+> I can also share the exact spot I'm looking at, measure things, and check the twin against a real photo it
+> never trained on."
 
-> "The places come from the footage too. SAM 3 finds doors, boards, desks and so on, and each one becomes a place
-> with a name, a position and a confidence. Click one and it tells you what it is. [[places]] places in this twin."
+**I cut in:** Tag a place, the label appearing; Share this view; the measure tool; the photo-versus-twin compare.
 
-### 7. 3:15 to 4:00, search and the route
+> "We also have two single-room twins, and the office, where the video and the laser scan are one model.
+> That one's still in development."
 
-Picture: `Ctrl`+`K`, type the first letters of `[[place name]]` slowly, Enter. Hold on the map with the route drawn for
-4 s, then press "Take me there" and let the camera walk.
+**I cut in:** 5 s of each single room, 6 s of the office.
 
-> "Say I want the [[place name]], in the other room. I search, it's the first hit, and the route appears on the map.
-> It's A star on that ten-centimetre grid, keeping a body's width clear of every wall and desk. Watch it: it goes
-> through the doorway, not through the wall. Take me there, and it walks the route. I can take over at any time and it
-> replans from where I am."
+---
 
-Say "goes through the doorway, not through the wall" only if the drawn line visibly does in the take.
+## 5. About the quality (3:15 to 4:00)
 
-### 8. 4:00 to 4:15, close
+**You:** back at the desk. Look at the camera for this one.
 
-Picture: wide view of the twin, then an end card with the live link.
+> "Now, you'll notice the model gets soft as you move away from where I started, and the corners aren't sharp.
+> That's not the pipeline. It's how we had to run it.
+> We didn't get GPU credits from the organisers this round, so this was trained on free Kaggle GPUs and a few
+> dollars of our own credit.
+> To give you an idea: round one's single room got forty-five thousand training steps. This whole block got six
+> thousand. The night before submission we found a setting that was tuned for small rooms and broke big ones. We
+> fixed it, but there wasn't time or GPU left for a full run. There's also a cap on detail that was set for one
+> room, not a building.
+> And a few of my clips in the middle are blurry because I walked too fast. We know exactly which ones.
+> The layout, the places and the routes don't depend on any of that. With a proper GPU budget, the same code gives
+> a much sharper twin."
 
-> "One walk with a camera in, a twin you can search and navigate out. It's live at ricco.codes slash ply, and the code,
-> the abstract and the raw footage are all in our submission. Thanks."
+**I cut in:** the start position (sharp) next to a corner (soft); "45,000 vs 6,000 steps" as a simple title card;
+the per-clip sharpness as a bar chart; then `[[test A result: the same twin with the higher detail cap, if it wins]]`.
 
-## Timing
+---
 
-| Shot | Length | Must show |
-|---|---:|---|
-| 1 Who and what | 15 s | raw footage, then the twin |
-| 2 Capture SOP | 35 s | raw frames, SOP |
-| 3 Pipeline | 45 s | diagram, stage status |
-| 4 Tools and ours | 25 s | attribution, repo |
-| 5 Walk every room | 60 s | WASD, mouse, minimap dot, every room, the GPU-budget line |
-| 6 Places | 30 s | click a place, label shows |
-| 7 Search and route | 45 s | search hit, route on map, the walk |
-| 8 Close | 15 s | live link |
-| **Total** | **4:30** | |
+## 6. What's not done yet (4:00 to 4:15)
 
-At a normal talking pace (about 150 words a minute) the words fit in about 3:40, which leaves room for the walking
-shots to breathe. If a take runs past 5:00, cut shot 3 first, never shot 7: search and routing are what this round
-is judged on.
+**You:** same spot.
+
+> "Being honest about what isn't finished.
+> We showed AR navigation on Android last round, but it was never properly tested on a real phone, so it's switched
+> off for this round until it is.
+> The laser plus video merge works, but it's still in development, and five of the office clips didn't connect, so
+> I'll film the office again."
+
+**I cut in:** the AR button greyed out with "next round" on it, the office twin with the gaps circled.
+
+---
+
+## 7. What's next (4:15 to 4:38)
+
+**You:** outside, or walking down a corridor.
+
+> "Next round, we want to fill the parts the camera never saw using generative AI, so there are no holes.
+> Turn the splat into a proper mesh with textures, so it works in other tools.
+> AR navigation on your phone, tested this time.
+> Warnings while you film, so you know right away when you're walking too fast.
+> And longer training at full resolution, once we have the GPUs for it."
+
+**I cut in:** quick mock-ups for each: a hole filling in, a wireframe mesh with a texture on it, a phone with an
+arrow on the floor, a "slow down" warning on a phone screen.
+
+---
+
+## 8. Close (4:38 to 4:48)
+
+**You:** same place as the opening, in the corridor.
+
+> "One walk with a camera in, a building you can search and find your way around out.
+> It's live at ricco dot codes slash ply. Thanks for watching."
+
+**I cut in:** end card with the link, the team ID and the GitHub repo.
+
+---
+
+## Your shot list (the only filming you need to do)
+
+| # | Where | What | About |
+|---|---|---|---|
+| 1 | corridor between the classrooms | opening line, camera in hand | 20 s |
+| 2 | desk with laptop | "what we promised, and what's new" | 55 s |
+| 3 | classroom doorway, DJI in hand | "how I filmed it" | 20 s |
+| 4 | none, voice only | the twin demo, read while watching the screen recording | 100 s |
+| 5 | desk, looking at the camera | quality | 45 s |
+| 6 | same desk | not done yet | 15 s |
+| 7 | outside or a corridor | what's next | 23 s |
+| 8 | corridor again | close | 10 s |
+
+Tips: quiet room, phone mic close to your mouth, record each part 2 or 3 times and I'll pick the best take. If you
+stumble, pause and say the sentence again; I cut the stumble out. Send me the files as they are.
+
+## Edit plan (my side)
+
+- Screen recordings of the classroom twin: the walk, minimap, place cards, search, the cross-room route, Take me
+  there, tagging, share, measure, photo compare. Recorded at 1920 × 1080 from the live site once the final twin is
+  in place.
+- Raw footage from `raw_capture/` (your DJI clips), unedited, for the open and part 3.
+- The contact sheet of all 1,447 frames, the per-clip sharpness chart, a people-mask example, the office scan with
+  the video cameras on it.
+- Titles and lower thirds in the site's look (Instrument Serif headings, Manrope body, orange accent).
+- Captions for every spoken line, burned in.
+- Quiet music bed under the talking parts, ducked under your voice; none under the demo voice-over.
+- Final check: length under 5:00, 1080p 30 fps, file named `walkthrough_video_TM-18D1E070E23.mp4`.
