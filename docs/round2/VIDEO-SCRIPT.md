@@ -103,20 +103,18 @@ the Kaggle job list.
 
 **You:** back at the desk. Look at the camera for this one.
 
-> "Now, you'll notice the model gets soft as you move away from where I started, and the corners aren't sharp.
-> That's not the pipeline. It's how we had to run it.
-> We didn't get GPU credits from the organisers this round, so this was trained on free Kaggle GPUs and a few
-> dollars of our own credit.
-> To give you an idea: round one's single room got forty-five thousand training steps. This whole block got six
-> thousand. The night before submission we found a setting that was tuned for small rooms and broke big ones. We
-> fixed it, but there wasn't time or GPU left for a full run. There's also a cap on detail that was set for one
-> room, not a building.
-> And a few of my clips in the middle are blurry because I walked too fast. We know exactly which ones.
-> The layout, the places and the routes don't depend on any of that. With a proper GPU budget, the same code gives
-> a much sharper twin."
+> "Quick word on quality. We didn't get GPU credits from the organisers this round, so all of this was trained on free
+> Kaggle GPUs and a few dollars of our own credit.
+> And on a budget like that, every run counts. Our long training runs kept falling apart on this building, and today we
+> found out why. In a building with several rooms, most of the model is out of view at any moment, and the trainer was
+> slowly fading those parts away, corners first. We switched on a fix that only updates what the camera can see, and
+> the same twin went from about twenty decibels to twenty-three and a half. That's the version you just walked through.
+> A few of my clips in the middle were also blurry because I walked too fast, and we know which ones.
+> The layout, the places and the routes don't depend on any of that. With a proper GPU budget, the same code trains
+> longer and sharper."
 
-**I cut in:** the start position (sharp) next to a corner (soft); "45,000 vs 6,000 steps" as a simple title card;
-the per-clip sharpness as a bar chart; then `[[test A result: the same twin with the higher detail cap, if it wins]]`.
+**I cut in:** the old twin next to the new one from the same spot (before / after); a simple title card "20.1 dB to
+23.45 dB, same data, one fix"; the per-clip sharpness as a bar chart.
 
 ---
 
@@ -127,15 +125,14 @@ the per-clip sharpness as a bar chart; then `[[test A result: the same twin with
 > "Being honest about what isn't finished.
 > We showed AR navigation on Android last round, but it was never properly tested on a real phone, so it's switched
 > off for this round until it is.
-> The laser plus video merge works, but it's still in development, and five of the office clips didn't connect, so
-> I'll film the office again.
+> The laser plus video merge works, but it's still in development. I refilmed the office today with the DJI so the
+> rooms connect properly, and it's processing now.
 > And we're building a local version of the pipeline. You unzip it on any Windows PC with a graphics card, double-click
 > start, it sets itself up for that machine, and it joins in and takes jobs. So a college lab or a friend's laptop
-> can train twins too, not just cloud GPUs. It also grows the model for as long as it keeps getting better, instead of
-> stopping at a fixed cap. It's written, but we haven't run it on a real PC yet, so it's in development."
+> can train twins too, not just cloud GPUs. It's written, but we haven't run it on a real PC yet, so it's in development."
 
-**I cut in:** the AR button greyed out with "next round" on it, the office twin with the gaps circled, then the
-`start.bat` window and the pairing code screen (a screen capture of the scripts, labelled "in development").
+**I cut in:** the AR button greyed out with "next round" on it, the office twin, then the `start.bat` window and the
+pairing code screen (labelled "in development").
 
 ---
 
