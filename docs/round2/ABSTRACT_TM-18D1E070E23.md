@@ -10,7 +10,8 @@ Namma Space Round 2 · Technical Abstract · Team TM-18D1E070E23 · Ply
 
 | Member | College | Current year and programme | Role |
 |---|---|---|---|
-| Ricco Marcelino (lead, sole member) | St. Xavier's College (Autonomous), Mumbai, Fort | 1st year (FY), B.Sc. Information Technology | capture, pipeline, web app, everything in this submission |
+| Ricco Marcelino (Mallick) (team lead) | St. Xavier's College (Autonomous), Mumbai, Fort | 1st year (FY), B.Sc. Information Technology | capture, pipeline, web app |
+| Tanishq Solanki | St. Xavier's College (Autonomous), Mumbai, Fort | 1st year (FY), B.Sc. Information Technology | team member |
 
 **Summary.** We turn one handheld walk through a building into a 3D twin that opens in a browser. This round covers a
 block of 2 classrooms and a corridor (about 62 m² of walkable floor) filmed on 28 November, and an office where the video is fused with
@@ -34,7 +35,7 @@ on free cloud GPUs (Kaggle T4) and one paid run on Modal.
 
 **Data.** Captured by our team in our own college. Classrooms: 9 clips, 11 min of 4K video on a
 DJI Osmo Action 5 Pro on 28 November 2026. Office: 17 iPhone clips plus a laser scan of the same room, both captured by
-Ricco Marcelino on 26 November 2026 at Scaneera Digital's office, with their permission, using a Leica laser scanner
+Ricco Marcelino (Mallick) on 26 November 2026 at Scaneera Digital's office, with their permission, using a Leica laser scanner
 lent by them. The office was refilmed on 30 November with the DJI (3 clips) so its rooms connect; that twin was still
 processing at submission and appears at the office link in `links.txt` when done. The office twin is built from the video; the scan only corrects its geometry and scale. Every file is in `raw_capture/` with a row in `capture_log.csv`. No public dataset, pre-trained scene,
 third-party capture or AI-generated geometry is used anywhere in what we submit.
@@ -52,7 +53,7 @@ Written so a different person following only this page produces the same capture
 | **Lighting** | Daytime with all room lights on. Blinds half-closed against direct sun. Do not film into a window for more than a second; mirrors and glass are walked past, not faced. |
 | **Movement, angle, distance** | Walk at a slow step (about 0.5 m/s) with the camera at chest height (1.3 to 1.5 m), tilted 10 to 15° down, at least 1 m from walls. Turn on the spot slowly: about 30° per second at most. Consecutive frames overlap by well over half. |
 | **Corner coverage** | Each room: one loop along the walls with the camera pointed slightly inward, then a slow pan across each corner from about 1.5 m away, then one pass through the middle. |
-| **Capture sequence** | Rooms in walking order. Cross every doorway on camera without stopping, filming into the next room before turning, so neighbouring rooms share frames. One clip per room or corridor, named `R<nn>_<floor>_<Room>`. |
+| **Capture sequence** | Rooms in walking order. Cross every doorway on camera without stopping, filming into the next room before turning, so neighbouring rooms share frames. One clip per room or corridor, named `R<nn>_<floor>_<Room>` (GF, FF, SF for ground, first, second floor). |
 | **Floor plan** | None. Scale comes from the camera height; the office laser scan is the check. |
 | **Quality checks on the spot** | No people walking through; if someone does, they are masked out later. Re-film a room if a clip is blurred for more than 2 s or a doorway was crossed off camera. |
 
@@ -105,8 +106,8 @@ Written so a different person following only this page produces the same capture
 | Image quality | 23.4 dB PSNR, SSIM 0.85 | 17.5 dB, SSIM 0.69 | every 30th frame held out of training |
 | Processing time | 3.9 h (solve 2.6 h, places 16 min, training 49 min) | 2.8 h | stage timers, Kaggle T4 / Modal L40S |
 | Twin size | 51 MB, phone 18 MB | 31 MB, phone 18 MB | SPZ files |
-| Web viewer | opens and walks in Chrome and Edge on a laptop | same | not benchmarked this round |
-| Routing | cross-room routes between both classrooms | | checked by hand, shown in the video |
+| Web load and FPS | explorable in 16 s, 32 fps | | Chrome 158, laptop with Intel UHD 620 (i5-8350U, 8 GB), 1366 × 649, repeat visit |
+| Routing | "Blackboard 2": 18.4 m route from classroom A through the doorway into classroom B, 0 wall crossings | | live site, Ctrl+K search; shown in the video |
 
 **Limitations.** Clips filmed apart from each other (the office ceiling and floor were filmed as separate clips) do not
 join through the video alone; the laser scan is what joins them. Glass and the whiteboard's reflections are soft.
@@ -137,7 +138,8 @@ full resolution, and the twins would look much sharper.
 | three.js | 0.186.1 | rendering | MIT | yes |
 | Spark (World Labs) | 2.3.1 | splat renderer | MIT | yes |
 | splat-transform (PlayCanvas) | 3.10 | SPZ export | MIT | yes |
-| Kaggle, Modal, Cloudflare, Hugging Face, GitHub Pages | n/a | compute, API, storage, hosting | commercial terms of service | yes |
+| Ultralytics YOLO11 / YOLOE (optional; people masks on small local GPUs only, not used for these twins) | 8.x | people masks | AGPL-3.0 | yes, under AGPL terms |
+| Kaggle, Modal, AI Kosh, Cloudflare, Hugging Face, GitHub Pages | n/a | compute, API, storage, hosting | commercial terms of service | yes |
 
 <!-- page -->
 
@@ -153,4 +155,4 @@ full resolution, and the twins would look much sharper.
 | | the whole web app (walkthrough, collision, places, search, routes), the API, and the worker system that runs jobs on free GPUs |
 
 **Consistency.** This abstract, the walkthrough video and the live web app all correspond to repository branch
-`round-2` (github.com/Ricco-Mallick/ply/tree/round-2), commit `8367c72`.
+`round-2` (github.com/Ricco-Mallick/ply/tree/round-2); the pipeline code is as of commit `8367c72`.
