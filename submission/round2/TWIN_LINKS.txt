@@ -1,0 +1,7 @@
+Ply twins for Round 2 (team TM-18D1E070E23). Open in Chrome or Edge on a laptop; WASD + mouse to walk.
+
+Classroom block (two classrooms + corridor), 28 Nov 2026, DJI Osmo Action 5 Pro:
+https://ricco.codes/ply/walk.html?scene=https%3A%2F%2Fply-api.ricco-ply.workers.dev%2Fv1%2Fscenes%2F6efa6bd0-2c3f-4370-8652-b22966cdcffc%2Fscene.json
+
+Office (video merged with a laser scan), refilmed 30 Nov 2026 with the DJI; processing, live at this link once done:
+https://ricco.codes/ply/walk.html?scene=https%3A%2F%2Fply-api.ricco-ply.workers.dev%2Fv1%2Fscenes%2F4e891b94-7a2d-42bc-8dce-9cff0ff68a61%2Fscene.json
