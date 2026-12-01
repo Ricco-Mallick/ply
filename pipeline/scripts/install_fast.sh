@@ -53,7 +53,32 @@ train_venv() {
   $UV pip install -q --python "$VPY" $CON -r /tmp/ply-reqs153.txt
   FSSIM=$(grep -o 'git+https://github.com/rahul-goel/fused-ssim@[0-9a-f]*' "$GSPLAT_DIR/examples/requirements.txt")
   FBILA=$(grep -o 'git+https://github.com/harry7557558/fused-bilagrid@[0-9a-f]*' "$GSPLAT_DIR/examples/requirements.txt")
-  if [ -z "${PLY_CPU:-}" ]; then $UV pip install -q --python "$VPY" $CON --no-build-isolation "$FSSIM" "$FBILA"; fi
+  if [ -z "${PLY_CPU:-}" ]; then
+    if ! $UV pip install -q --python "$VPY" $CON --no-build-isolation "$FSSIM" "$FBILA"; then
+      # the box's nvcc is newer than the CUDA torch 2.4.1 was built with (Kaggle: CUDA 13 since 2026-11): compile the
+      # two small extensions with a CUDA 12.4 nvcc instead (torch only checks the major version)
+      log "training venv: fused-ssim/fused-bilagrid did not compile with $(nvcc --version 2>/dev/null | grep -o 'release [0-9.]*'): retrying with a CUDA 12 nvcc"
+      # pip's nvidia-cuda-nvcc wheels carry no nvcc binary (ptxas only): use NVIDIA's apt packages (Kaggle runs as root)
+      # any CUDA 12.x nvcc will do (torch only refuses another major version); the box's apt repo decides which
+      SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo"
+      pick() { apt-cache search --names-only '^cuda-nvcc-12-[0-9]+$' 2>/dev/null | awk '{print $1}' | sort -t- -k4,4n | tail -1; }
+      PKG=$(pick)
+      if [ -z "$PKG" ]; then
+        . /etc/os-release; REPO="ubuntu${VERSION_ID//./}"
+        curl -fsSL -o /tmp/cuda-keyring.deb "https://developer.download.nvidia.com/compute/cuda/repos/$REPO/x86_64/cuda-keyring_1.1-1_all.deb"
+        $SUDO dpkg -i /tmp/cuda-keyring.deb >/dev/null
+        $SUDO apt-get update -qq >/dev/null
+        PKG=$(pick)
+      fi
+      [ -n "$PKG" ] || { log "no CUDA 12 nvcc package in this box's apt repos"; return 1; }
+      VER=${PKG#cuda-nvcc-}
+      CH=/usr/local/cuda-${VER/-/.}
+      log "training venv: installing $PKG"
+      DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq --no-install-recommends "$PKG" "cuda-cudart-dev-$VER" "cuda-cccl-$VER" >/dev/null
+      "$CH/bin/nvcc" --version | tail -1
+      CUDA_HOME="$CH" PATH="$CH/bin:$PATH" $UV pip install -q --python "$VPY" $CON --no-build-isolation "$FSSIM" "$FBILA"
+    fi
+  fi
 }
 # the training venv is optional: a box that only runs the coverage stages (frames, people masks, camera solve, align)
 # still works when it fails. Kaggle moved to CUDA 13 in 2026-11 and fused-ssim no longer compiles against torch cu124
