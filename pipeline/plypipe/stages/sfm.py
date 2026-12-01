@@ -394,6 +394,25 @@ def _solve(ctx: Ctx, pycolmap, db: Path, images: Path, out: Path, opts, tag: str
                                         n_images=n_images, log=lambda msg, **kw: ctx.log.emit("sfm", "progress", msg, **kw))
 
 
+REFILL_KEEP = 0.95  # a refill round must keep this share of the frames it started with
+
+
+def _grown_from(models: dict, reg: set[str]):
+    """The model a refill round grew from the one it started with: the one holding most of the frames that already
+    had a camera, and only if it kept at least REFILL_KEEP of them. Never simply the biggest: dense re-cut frames
+    of one short clip can make a separate model that outgrows the real one (office, 1 Dec 2026: clip 0119 alone
+    reached 1,222 frames and every frame of the 459 s clip 0117 was dropped)."""
+    best, best_reg, best_keep = None, set(), -1
+    for m in (models or {}).values():
+        names = {im.name for im in m.images.values() if im.has_pose}
+        keep = len(names & reg)
+        if keep > best_keep:
+            best, best_reg, best_keep = m, names, keep
+    if best is None or (reg and best_keep < REFILL_KEEP * len(reg)):
+        return None, set()
+    return best, best_reg
+
+
 def _refill(ctx: Ctx, pycolmap, db: Path, images: Path, best, features: str, matcher: str, seconds: dict):
     """Rounds of plypipe.refill: cut the video again where frames did not register, solve the new frames into `best`.
     Returns the (possibly bigger) model and the report, or (best, None) when there was nothing to do."""
@@ -494,8 +513,7 @@ def _refill(ctx: Ctx, pycolmap, db: Path, images: Path, best, features: str, mat
             best.write(start)
         opts = incremental_options(pycolmap, len(all_names), ctx.opt("incremental_max_s"))
         models = _solve(ctx, pycolmap, db, images, rdir / "out", opts, f"refill-{r + 1}", len(all_names), input_path=start)
-        grown = _best(models)
-        new_reg = {im.name for im in grown.images.values() if im.has_pose} if grown is not None else set()
+        grown, new_reg = _grown_from(models, reg)
         if grown is not None and len(new_reg) > len(reg):
             recovered = len([n for n in new_reg - reg if not refill.is_refill(n)])
             best, reg = grown, new_reg
