@@ -185,6 +185,52 @@ def transformed(model: Model, T: np.ndarray) -> Model:
                  model.track_len.copy(), list(model.point_tails))
 
 
+def merge(models: list[Model]) -> Model:
+    """One model from several in the same world frame: camera, image and point ids of each later model are offset
+    past the ones before it, and the references between them (POINT3D_ID in the 2D lines, IMAGE_ID in the tracks)
+    remapped. Image names must be distinct."""
+    seen: set[str] = set()
+    cams, images, pids, xyz, rgb, err, tl, tails = [], [], [], [], [], [], [], []
+    cam_off = img_off = pt_off = 0
+    for k, m in enumerate(models):
+        cmap = {}
+        for ln in m.cameras_lines:
+            if not ln.strip() or ln.startswith("#"):
+                if k == 0:
+                    cams.append(ln)
+                continue
+            p = ln.split()
+            cmap[int(p[0])] = int(p[0]) + cam_off
+            cams.append(" ".join([str(cmap[int(p[0])]), *p[1:]]))
+        imap = {im.image_id: im.image_id + img_off for im in m.images}
+        pmap = {int(pid): int(pid) + pt_off for pid in m.point_ids}
+        for im in m.images:
+            if im.name in seen:
+                raise ValueError(f"image {im.name} is in two of the models being merged")
+            seen.add(im.name)
+            v = im.points2d_line.split()
+            for i in range(2, len(v), 3):
+                pid = int(v[i])
+                v[i] = str(pmap[pid]) if pid >= 0 and pid in pmap else "-1"
+            images.append(Image(imap[im.image_id], im.qvec.copy(), im.tvec.copy(), cmap.get(im.camera_id, im.camera_id + cam_off),
+                                im.name, " ".join(v)))
+        for pid, tail in zip(m.point_ids, m.point_tails):
+            t = tail.split()
+            for i in range(4, len(t) - 1, 2):
+                t[i] = str(imap.get(int(t[i]), int(t[i]) + img_off))
+            tails.append(" ".join(t))
+            pids.append(pmap[int(pid)])
+        xyz.append(m.xyz)
+        rgb.append(m.rgb)
+        err.append(m.error)
+        tl.append(m.track_len)
+        cam_off = max([cam_off, *cmap.values()])
+        img_off = max([img_off, *imap.values()])
+        pt_off = max([pt_off, *pmap.values()])
+    return Model(cams, images, np.array(pids, dtype=np.int64), np.concatenate(xyz).reshape(-1, 3),
+                 np.concatenate(rgb).reshape(-1, 3).astype(np.uint8), np.concatenate(err), np.concatenate(tl).astype(np.int32), tails)
+
+
 def copy_model(src: str | Path, dst: str | Path) -> None:
     src, dst = Path(src), Path(dst)
     dst.mkdir(parents=True, exist_ok=True)

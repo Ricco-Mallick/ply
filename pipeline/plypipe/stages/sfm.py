@@ -763,6 +763,18 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
     sparse0 = cdir / "sparse" / "0"
     sparse0.mkdir(parents=True, exist_ok=True)
     best.write(sparse0)
+    pieces_report = None
+    shutil.rmtree(cdir / "pieces", ignore_errors=True)
+    if ctx.opt("scan") and not ctx.opt("no_scan_merge") and len(models) > 1:
+        # a laser scan puts every piece of a split solve in one frame: keep the other models too (plypipe.pieces)
+        from plypipe import pieces
+        try:
+            kept = pieces.save(ctx, models, {im.name for im in best.images.values() if im.has_pose},
+                               lambda msg: ctx.log.emit("sfm", "progress", msg), exclude=best)
+            pieces_report = {"kept": sum(1 for e in kept if "dir" in e),
+                             "views": sum(e["views"] for e in kept if "dir" in e), "skipped": sum(1 for e in kept if "skipped" in e)}
+        except Exception as e:
+            ctx.log.emit("sfm", "warn", f"other models not kept for the scan merge: {type(e).__name__}: {e}")
 
     ctx.log.emit("sfm", "progress", "undistorting to PINHOLE")
     dense = ctx.dense_dir
@@ -785,7 +797,7 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
               "registeredRatio": reg / n_images, "models": len(models), "points": rec.num_points3D(),
               "meanReprojErrorPx": float(rec.compute_mean_reprojection_error()),
               "focalPx": float(next(iter(rec.cameras.values())).params[0]), "focalPrior": cam_params, "refill": refill_rep,
-              **({"peopleMasks": people_masks} if people_masks else {})}
+              **({"peopleMasks": people_masks} if people_masks else {}), **({"pieces": pieces_report} if pieces_report else {})}
     if reg / n_images < 0.6:
         ctx.log.emit("sfm", "warn", f"only {reg}/{n_images} frames registered; expect holes (see SOP failure fixes)")
     return report

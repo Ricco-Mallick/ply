@@ -168,6 +168,7 @@ def icp(video: np.ndarray, scan: np.ndarray, T0: np.ndarray, iters: int = 40, tr
     tilt = float(np.degrees(np.arccos(np.clip(R[1, 1], -1, 1))))
     return T, {"inside": int(inside.sum()), "insideShare": round(float(inside.mean()), 3),
                "medianM": round(float(np.median(d)), 4), "within5cm": round(float((d < 0.05).mean()), 3),
+               "costM": round(float(np.minimum(d, 0.1).mean()), 4),  # mean distance capped at 10 cm (plypipe.pieces' ambiguity)
                "scale": round(s, 4), "tiltDeg": round(tilt, 2)}
 
 

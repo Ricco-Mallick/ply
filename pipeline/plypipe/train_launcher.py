@@ -271,6 +271,13 @@ def main(argv: list[str] | None = None) -> int:
     if a.packed and hasattr(cfg, "packed"):
         cfg.packed = True
         summary["packed"] = True
+    # On by default (PLY_VISIBLE_ADAM=0 opts out). Taming 3DGS's visible Adam: only splats in the current view are updated. With plain Adam the opacity and scale
+    # regularisers reach every splat every step, and Adam's normalisation turns that tiny gradient into a full-rate step
+    # for splats out of view. In a multi-room capture most splats are out of view most of the time: their opacity drains
+    # and MCMC relocated ~99% of them every 100 steps (classroom test A, 30 Nov 2026: 3.47M of 3.5M at step 13,600).
+    if os.environ.get("PLY_VISIBLE_ADAM", "1") == "1" and hasattr(cfg, "visible_adam"):
+        cfg.visible_adam = True
+        summary["visibleAdam"] = True
     if a.loader_workers is not None:
         summary["loaderWorkers"] = limit_loader_workers(st, a.loader_workers)
     cfg.adjust_steps(cfg.steps_scaler)
