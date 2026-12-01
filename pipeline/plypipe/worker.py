@@ -21,6 +21,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -36,8 +37,9 @@ import numpy as np
 
 from plypipe.limits import EXPORT_RESERVE_MIN, job_cap_min, max_input_mb, stage_limits, worst_case_min
 from plypipe.live import Live
-from plypipe import hf
+from plypipe import console, hf
 from plypipe.progress import SfmProgress
+from plypipe.util import PAUSED
 
 # rough share of wall time per stage on a T4, for one overall progress number
 WEIGHTS = {"frames": .05, "sfm": .20, "align": .02, "occupancy": .02, "label": .04, "train": .62, "export": .05}
@@ -58,6 +60,71 @@ CHECKPOINT_AFTER = ("sfm", "occupancy", "label", "train")
 CKPT_SKIP = {"frames", "frames_raw", "colmap", "train"}
 # Cloudflare rejects the default "Python-urllib" user agent with 403 before the request reaches the API
 UA = {"user-agent": "ply-worker/1.0 (+https://ricco.codes/ply)"}
+
+
+# a stop request for this worker (SIGTERM from the cloud, the PC's window closing, Ctrl+C): the running job saves a
+# restore point, uploads it and goes back in the queue as paused; then the worker exits
+STOP = {"signal": None, "proc": None}
+RESTORE_UPLOAD_MIN = float(os.environ.get("PLY_RESTORE_UPLOAD_MIN", 15))   # 0: upload only when stopping
+# under the bucket's free 1 GB/day download, so a restore point can come back the same day
+RESTORE_MAX_MB = float(os.environ.get("PLY_RESTORE_MAX_MB", 900))
+
+
+def _stop_requested(signum, _frame):
+    if STOP["signal"]:
+        raise SystemExit(130)
+    STOP["signal"] = signal.Signals(signum).name
+    print(f"[worker] {STOP['signal']}: stopping after a restore point is saved", flush=True)
+    p = STOP["proc"]
+    if p is not None and p.poll() is None:
+        p.send_signal(signal.SIGTERM)  # plypipe forwards it to the trainer, which saves at the end of its step
+
+
+def paired_pc() -> bool:
+    from plypipe import enroll
+    return not os.environ.get("PLY_WORKER_TOKEN") and enroll.load() is not None
+
+
+def restore_dir(out: Path) -> Path:
+    return out / "train" / "restore"
+
+
+def upload_restore(api, jid: str, out: Path) -> dict | None:
+    """The restore point to scenes/<job>/restore/ so another machine can continue. None when there is none or it is
+    larger than PLY_RESTORE_MAX_MB."""
+    d = restore_dir(out)
+    meta_p, file_p = d / "restore.json", d / "restore.pt"
+    if not (meta_p.is_file() and file_p.is_file()):
+        return None
+    mb = file_p.stat().st_size / 2**20
+    if mb > RESTORE_MAX_MB:
+        print(f"[worker] restore point not uploaded: {mb:.0f} MB > {RESTORE_MAX_MB:g} MB (PLY_RESTORE_MAX_MB); it stays on this machine", flush=True)
+        return None
+    meta = json.loads(meta_p.read_text())
+    # restore/<job>/ on the bucket, never Hugging Face (every upload there is a revision kept forever); the bucket's
+    # lifecycle keeps only the newest (cloud/b2_setup.py)
+    api.upload(f"restore/{jid}/restore.pt", file_p, "application/octet-stream", bucket_only=True)
+    api.upload(f"restore/{jid}/restore.json", meta_p, "application/json", bucket_only=True)  # last: the pair is whole once this lands
+    print(f"[worker] restore point uploaded: step {meta.get('step')} ({mb:.0f} MB)", flush=True)
+    return meta
+
+
+def download_restore(api, jid: str, out: Path) -> dict | None:
+    """A restore point another machine left, unless this one has its own (newer or same)."""
+    d = restore_dir(out)
+    if (d / "restore.json").is_file() and (d / "restore.pt").is_file():
+        return None
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        api.download(f"restore/{jid}/restore.json", d / "restore.json.part", bucket_only=True)
+        api.download(f"restore/{jid}/restore.pt", d / "restore.pt.part", bucket_only=True)
+        (d / "restore.pt.part").rename(d / "restore.pt")
+        (d / "restore.json.part").rename(d / "restore.json")
+        return json.loads((d / "restore.json").read_text())
+    except Exception:
+        for f in ("restore.json.part", "restore.pt.part"):
+            (d / f).unlink(missing_ok=True)
+        return None
 
 
 class Api:
@@ -84,8 +151,8 @@ class Api:
                     raise RuntimeError(f"{method} {path}: {e}") from None
             time.sleep([1, 3, 8, 20, 40][min(i, 4)])
 
-    def download(self, key: str, dest: Path):
-        if key.startswith("scenes/") and hf.configured():  # results: 100 GB, no daily download cap
+    def download(self, key: str, dest: Path, bucket_only: bool = False):
+        if key.startswith("scenes/") and hf.configured() and not bucket_only:  # results: 100 GB, no daily download cap
             try:
                 hf.download(key, dest)
                 return
@@ -141,8 +208,8 @@ class Api:
         except Exception:
             return None
 
-    def upload(self, key: str, path: Path, ctype: str):
-        if key.startswith("scenes/") and hf.configured():
+    def upload(self, key: str, path: Path, ctype: str, bucket_only: bool = False):
+        if key.startswith("scenes/") and hf.configured() and not bucket_only:
             try:
                 hf.upload(key, path)
                 return
@@ -211,9 +278,13 @@ def _write_evidence(out: Path, long_edge: int = 1280, count: int = 48) -> None:
     for index, f in enumerate(pick):
         dest = ev / f"{index:03d}.jpg"
         try:
-            img = Image.open(f)
+            img = Image.open(f).convert("RGB")
+            from plypipe import people
+            keep = people.read_keep(out / people.MASKS / people.mask_name(f.name))
+            if keep is not None and keep.shape == (img.size[1], img.size[0]):  # the bundle is shared: people blurred out
+                img = Image.fromarray(people.hide(np.asarray(img), keep))
             img.thumbnail((long_edge, long_edge))
-            img.convert("RGB").save(dest, quality=82)
+            img.save(dest, quality=82)
         except Exception:
             continue
         pos = None
@@ -237,7 +308,24 @@ def overall(stage: str | None, frac: float) -> float:
     return round(sum(WEIGHTS[s] for s in ORDER[:i]) + WEIGHTS[stage] * max(0.0, min(1.0, frac)), 4)
 
 
+BASE_TRAIN_SHARE = 0.85  # of the train stage's bar: the base run; growth rounds fill the rest, each half of what is left
+
+
+def train_frac(t: dict) -> float | None:
+    """One train-stage fraction from a {"train": {step, of, round}} event: rounds continue the bar, never restart it."""
+    step, of = t.get("step"), t.get("of")
+    if step is None or not of:
+        return None
+    f = min(1.0, max(0.0, step / of))
+    r = int(t.get("round") or 0)
+    if r <= 0:
+        return BASE_TRAIN_SHARE * f
+    return BASE_TRAIN_SHARE + (1 - BASE_TRAIN_SHARE) * (1 - 0.5 ** (r - 1 + f))
+
+
 def frac_from(ev: dict) -> float | None:
+    if isinstance(ev.get("train"), dict):
+        return train_frac(ev["train"])
     if "done" in ev and "total" in ev and ev["total"]:
         return ev["done"] / ev["total"]
     m = re.search(r"(\d+)\s*/\s*(\d+)", ev.get("msg", ""))  # gsplat's "step 2800/7000"-style lines
@@ -333,12 +421,41 @@ def check_input_size(total: int) -> None:
 CKPT_MAX_MB = int(os.environ.get("PLY_CKPT_MAX_MB", 1500))  # results now live on HF (100 GB), not the bucket
 
 
+# a camera solve that stopped part-way (crash, stage limit, stop): its frames and colmap/ (features, matches, the
+# saved solve, plypipe.sfm_resume) travel too, so the next run carries on instead of starting the solve again
+SFM_CKPT_MAX_MB = int(os.environ.get("PLY_SFM_CKPT_MAX_MB", 3000))
+
+
+def sfm_partial(out: Path) -> bool:
+    """The sfm stage started (there is a database) and did not finish."""
+    return (out / "colmap" / "database.db").is_file() and not (out / ".done" / "sfm.json").is_file()
+
+
 def _ckpt_files(out: Path):
+    keep = {"frames", "colmap"} if sfm_partial(out) else set()
     for p in sorted(out.iterdir()):
         # the live view's files come and go on other threads (and are republished anyway): never checkpointed
-        if p.name in CKPT_SKIP or p.name.startswith(("live-", "_live_")) or p.name.endswith(".tmp"):
+        if (p.name in CKPT_SKIP and p.name not in keep) or p.name.startswith(("live-", "_live_")) or p.name.endswith(".tmp"):
             continue
         yield p
+
+
+def ckpt_limit_mb(out: Path) -> int:
+    return SFM_CKPT_MAX_MB if sfm_partial(out) else CKPT_MAX_MB
+
+
+def save_sfm_progress(api, jid: str, out: Path, root: Path, args: list[str], why: str) -> bool:
+    """Upload a stopped camera solve so a requeued job (here or on another machine) carries on from it."""
+    if not sfm_partial(out):
+        return False
+    size = checkpoint_size(out)
+    if size > ckpt_limit_mb(out) * 2**20:
+        print(f"[worker] camera solve progress not uploaded ({why}): {size / 2**20:.0f} MB > {ckpt_limit_mb(out)} MB; "
+              "it stays on this machine only", flush=True)
+        return False
+    save_checkpoint(api, jid, out, root, args, "frames")
+    print(f"[worker] camera solve progress uploaded ({why}, {size / 2**20:.0f} MB): the next run carries on from it", flush=True)
+    return True
 
 
 def checkpoint_size(out: Path) -> int:
@@ -366,7 +483,7 @@ def save_checkpoint(api, jid: str, out: Path, root: Path, args: list[str], after
 def _ckpt_key(args: list[str]) -> list[str]:
     """Settings that must match for a checkpoint to be reusable. --force/--from only decide where to start, so a
     resumed run can force a later stage (e.g. redo align) and still reuse an earlier checkpoint."""
-    skip = {"--force", "--from", "--only"}
+    skip = {"--force", "--from", "--only", "--until"}  # --until only decides where a run stops: a coverage run's checkpoint carries on into training
     out, i = [], 0
     while i < len(args):
         if args[i] in skip:
@@ -458,13 +575,18 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
         else:
             back = False
         resumed = "sfm" if back else load_checkpoint(api, jid, out, root, job["args"])
+        if resumed and resumed != "train":
+            got = download_restore(api, jid, out)
+            if got:
+                print(f"[worker] {jid}: training restore point at step {got.get('step')} downloaded", flush=True)
         if resumed:
             post(message=f"resuming after {resumed} (checkpoint)")
             print(f"[worker] resuming {jid} after {resumed}", flush=True)
         inp.mkdir(parents=True, exist_ok=True)
         if not resumed:
             check_input_size(input_bytes(api, job["files"], cache))  # known sizes: refuse before downloading any of it
-        for k in ([] if resumed else job["files"]):  # a checkpoint past SfM needs no clips at all
+        # a checkpoint past SfM needs no clips at all; one inside it does (plypipe.refill cuts the video again)
+        for k in ([] if resumed and resumed != "frames" else job["files"]):
             if time.time() >= state["cap_end"]:
                 raise RuntimeError(cap_msg("downloading clips"))
             cached = cache / k.replace(':', '_')
@@ -481,7 +603,7 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
                 n += 1
             if not dest.exists():
                 os.link(cached, dest) if hasattr(os, "link") else shutil.copy2(cached, dest)
-        if not resumed:
+        if not resumed or resumed == "frames":
             check_input_size(input_bytes(api, job["files"], cache))  # sizes the server would not say
         # PLY_PIPELINE_CMD swaps the pipeline for a stand-in (tests: the worker plumbing without a GPU)
         runner = os.environ.get("PLY_PIPELINE_CMD", f"{sys.executable} -m plypipe").split()
@@ -489,7 +611,43 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
             """Run the pipeline once; returns (exit code, last error event, last lines of non-JSON output)."""
             cmd = [*runner, "run", str(inp), "--out", str(out), *args, *split, *extra]
             print("[worker] " + " ".join(cmd), flush=True)
-            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            # its own session: Ctrl+C in this window reaches the worker only, which forwards ONE stop; PLY_PDEATHSIG makes
+            # the pipeline stop (and save) if this worker is killed outright
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                                 start_new_session=True, env={**os.environ, "PLY_PDEATHSIG": "1", "PLY_PRETTY": "0",
+                                                              "PLY_RESTORE_LIGHT": os.environ.get("PLY_RESTORE_LIGHT", "0" if paired_pc() else "1"),
+                                                              # growth rounds start only if they can finish inside the job's time (plypipe.growth)
+                                                              "PLY_TRAIN_DEADLINE": str(int(state["cap_end"] - export_reserve_s)),
+                                                              "PLY_TRAIN_LIMIT_MIN": str(limits.get("train", 0) or 0)})
+            STOP["proc"] = p
+            if STOP["signal"]:
+                p.send_signal(signal.SIGTERM)
+
+            def stop_gracefully(grace_s: float = 240):
+                """SIGTERM first: training saves a restore point at the end of its step. Killed if it does not exit."""
+                p.send_signal(signal.SIGTERM)
+                t_end = time.time() + grace_s
+                while p.poll() is None and time.time() < t_end:
+                    time.sleep(1)
+                if p.poll() is None:
+                    p.kill()
+
+            def uploader():  # the restore point leaves the machine now and then: a machine that just dies loses little
+                last, sent = 0.0, None
+                while p.poll() is None:
+                    time.sleep(20)
+                    m = restore_dir(out) / "restore.json"
+                    if RESTORE_UPLOAD_MIN <= 0 or rehearsal or not m.is_file():
+                        continue
+                    if m.stat().st_mtime != sent and time.time() - last >= RESTORE_UPLOAD_MIN * 60:
+                        try:
+                            mt = m.stat().st_mtime
+                            if upload_restore(api, jid, out):
+                                last, sent = time.time(), mt
+                        except Exception as e:
+                            print(f"[worker] restore upload failed (retrying later): {e}", flush=True)
+                            last = time.time()
+            threading.Thread(target=uploader, daemon=True).start()
             last_err, tail = "", collections.deque(maxlen=40)
             sfm = SfmProgress()  # real progress inside sfm, from COLMAP's own counters
             ckpts: list[threading.Thread] = []
@@ -509,21 +667,32 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
                     if st == "train":
                         lim_s = train_limit_s(lim_s, now - state["stage_t0"], state["frac"], deadline, export_reserve_s, now)
                     # training stops early enough for export and publishing to finish inside the cap
+                    # training saves a restore point, sfm its camera solve (plypipe.sfm_resume): both get a SIGTERM first
+                    graceful = {"train": 240, "sfm": 120}.get(st)
                     if now >= state["cap_end"] - (export_reserve_s if st == "train" else 0):
                         state["timeout"] = cap_msg(st)
                         state["salvage"] = st == "train"
-                        p.kill()
+                        stop_gracefully(graceful) if graceful else p.kill()
                         return
                     if st and lim_s and now - state["stage_t0"] > lim_s:
                         state["timeout"] = f"{st} exceeded its {lim_s / 60:g}-minute limit and was stopped"
                         state["salvage"] = st == "train"
-                        p.kill()
+                        stop_gracefully(graceful) if graceful else p.kill()
                         return
                     time.sleep(2)
             threading.Thread(target=watchdog, daemon=True).start()
             with (root / "pipeline.log").open("a") as logf:
+                pretty = console.enabled()
                 for line in p.stdout:  # the pipeline prints the same JSON lines it writes to log.jsonl, plus library output
-                    sys.stdout.write(line)
+                    if not pretty:
+                        sys.stdout.write(line)
+                    else:  # a person watching this PC's worker window: one readable line per event
+                        try:
+                            shown = console.format(json.loads(line))
+                            if shown:
+                                print(f"[{jid[:8]}] {shown}", flush=True)
+                        except ValueError:
+                            pass
                     logf.write(line)
                     try:
                         ev = json.loads(line)
@@ -575,8 +744,10 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
                         if f is not None:
                             state["frac"] = max(state["frac"], f)
                             if st == "train":
-                                state["msg"] = f"train: {round(f * 100)}%{eta(state['stage_t0'], f)}"
-                                live.train_line(f, ev.get("msg", ""))
+                                t = ev.get("train") if isinstance(ev.get("train"), dict) else {}
+                                detail = (f", round {t['round']}" if t.get("round") else "") + (f", {t['splats']:,} splats" if t.get("splats") else "")
+                                state["msg"] = f"train: {round(f * 100)}%{detail}{eta(state['stage_t0'], f)}"
+                                live.train_line(f, ev.get("msg") or (f"loss={t['loss']}" if t.get("loss") is not None else ""))
                         elif ev.get("event") == "progress" and ev.get("msg"):  # named steps inside a stage ("matching", "incremental mapping")
                             state["msg"] = f"{st}: {ev['msg']}"[:200]
                         if ev.get("event") in ("start", "done", "warn"):
@@ -598,11 +769,41 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
         args = list(job["args"])
         attempts: list[dict] = []
         # a coverage preview and a rehearsal are not twins: only a full run is judged and retried
-        judged = "--until" not in job["args"] and not rehearsal
+        settings = job.get("settings") or {}
+        if isinstance(settings, str):
+            try:
+                settings = json.loads(settings)
+            except ValueError:
+                settings = {}
+        # settings.noRetry: judged and reported, never re-run (a capture whose weak solve is known, trained on purpose;
+        # a retry would redo frames and the camera solve on a paid GPU)
+        judged = "--until" not in job["args"] and not rehearsal and not settings.get("noRetry")
         for attempt in range(1, (orchestrate.MAX_ATTEMPTS if judged else 1) + 1):
             state["msg"] = f"attempt {attempt}: starting pipeline"
             t_attempt = time.time()
             code, last_err, tail = pipeline(args)
+            if code == PAUSED and STOP["signal"] and not state.get("salvage"):
+                meta = None
+                try:  # a paired PC keeps it on its own disk (PLY_RESTORE_UPLOAD_ON_STOP=0): its assigned job comes back to it
+                    if os.environ.get("PLY_RESTORE_UPLOAD_ON_STOP", "1") != "0":
+                        meta = upload_restore(api, jid, out)
+                    else:
+                        meta = json.loads((restore_dir(out) / "restore.json").read_text())
+                except Exception as e:
+                    print(f"[worker] restore point on stop: {e}", flush=True)
+                try:
+                    if not rehearsal and checkpoint_size(out) <= ckpt_limit_mb(out) * 2**20:
+                        finished = [st for st in ORDER if (out / ".done" / f"{st}.json").exists()]
+                        if finished:  # named after the last stage that finished: training itself continues from the restore point
+                            save_checkpoint(api, jid, out, root, job["args"], finished[-1])
+                except Exception as e:
+                    print(f"[worker] checkpoint on stop failed: {e}", flush=True)
+                state["alive"] = False
+                where = f"step {meta['step']} of {meta.get('of')}" if meta else (state["stage"] or "start")
+                post(status="queued", paused=True, stage=state["stage"], progress=overall(state["stage"], state["frac"]),
+                     message=f"paused at {where} ({STOP['signal']}); a restore point is saved and the next run continues from it")
+                print(f"[worker] {jid}: paused at {where}", flush=True)
+                return
             if code == 0 and split and handoff.paused(out):
                 # matched: the mapping goes to a CPU box, and this GPU is free for the next job (or to stop billing)
                 used = cap_min * 60 - (state["cap_end"] - time.time())
@@ -616,10 +817,19 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
             # a native crash in camera solving (abort/segfault: negative exit code) is usually the learned features
             # or the global mapper on an unusual capture; retry from sfm with classic SIFT + incremental mapping
             if code < 0 and state["stage"] == "sfm" and "incremental" not in args and not state["timeout"]:
-                base = [a for i, a in enumerate(args) if a not in ("--features", "--mapper", "--matcher")
-                        and (i == 0 or args[i - 1] not in ("--features", "--mapper", "--matcher"))]
-                retry = [*base, "--features", "sift", "--mapper", "incremental", "--matcher", "sequential", "--force", "sfm"]
-                post(stage="sfm", progress=overall("sfm", 0.0), message=f"sfm crashed (exit {code}); retrying with SIFT + incremental mapper")
+                if (out / "colmap" / "matching.json").is_file():
+                    # matching had finished: the crash was the mapper. Same features and matches (kept, plypipe.sfm_resume),
+                    # the incremental mapper, which saves as it goes
+                    drop = ("--mapper", "--force")
+                    base = [a for i, a in enumerate(args) if a not in drop and (i == 0 or args[i - 1] not in drop)]
+                    retry = [*base, "--mapper", "incremental", "--force", "sfm"]
+                    post(stage="sfm", progress=overall("sfm", 0.5), message=f"sfm crashed while mapping (exit {code}); "
+                         "retrying with the incremental mapper on the same matches")
+                else:
+                    base = [a for i, a in enumerate(args) if a not in ("--features", "--mapper", "--matcher")
+                            and (i == 0 or args[i - 1] not in ("--features", "--mapper", "--matcher"))]
+                    retry = [*base, "--features", "sift", "--mapper", "incremental", "--matcher", "sequential", "--force", "sfm"]
+                    post(stage="sfm", progress=overall("sfm", 0.0), message=f"sfm crashed (exit {code}); retrying with SIFT + incremental mapper")
                 state["frac"] = 0.0
                 code, last_err, tail = pipeline(retry)
                 args = retry
@@ -659,6 +869,11 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
             state["frac"] = 0.0
             post(stage="frames", progress=0, message="quality gate: " + "; ".join(notes)[:200])
             print(f"[worker] attempt {attempt} failed the gate, retrying: " + "; ".join(notes), flush=True)
+        if code != 0 and not rehearsal:
+            try:  # a camera solve that died part-way: keep what it solved for the requeue
+                save_sfm_progress(api, jid, out, root, job["args"], last_err[:60] or f"exit {code}")
+            except Exception as e:
+                print(f"[worker] camera solve progress upload failed: {e}", flush=True)
         if code != 0:
             try:  # keep the full log next to the results for debugging
                 api.upload(f"scenes/{jid}/pipeline.log", root / "pipeline.log", "text/plain")
@@ -679,6 +894,22 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
             for f in preview.build(out):
                 api.upload(f"scenes/{jid}/{f.name}", f, CTYPE.get(f.suffix, "application/octet-stream"))
                 files[f.name] = f.stat().st_size
+            for extra_file in ("scan-fit.png", "scan/registration.json"):  # route 8c's fit, for a look before training
+                fp = out / extra_file
+                if fp.is_file():
+                    try:
+                        api.upload(f"scenes/{jid}/{fp.name}", fp, CTYPE.get(fp.suffix, "application/octet-stream"))
+                        files[fp.name] = fp.stat().st_size
+                    except Exception as e:
+                        print(f"[worker] {extra_file} not published: {e}", flush=True)
+            try:  # people masks (plypipe.people), blurred, for a look before training is paid for
+                from plypipe import people
+                sheet = people.review_sheet(out)
+                if sheet:
+                    api.upload(f"scenes/{jid}/{sheet.name}", sheet, "image/jpeg")
+                    files[sheet.name] = sheet.stat().st_size
+            except Exception as e:
+                print(f"[worker] people review sheet skipped: {e}", flush=True)
             report = json.loads((out / "report.json").read_text()) if (out / "report.json").exists() else {}
             state["alive"] = False
             post(status="done", stage=until, progress=1, message="coverage preview ready", result={"preview": True, "base": f"/v1/scenes/{jid}/", "files": files, "report": report})
@@ -777,8 +1008,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep", action="store_true", help="keep job folders after upload")
     ap.add_argument("extra", nargs="*", help="extra plypipe flags for every job (e.g. --device cuda)")
     a = ap.parse_args(argv)
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), _stop_requested)
+    # a paired PC (plypipe.enroll, pipeline/local/start.bat): its own token, and only jobs assigned to it by name
+    from plypipe import enroll
+    paired = None if a.token else enroll.load()
+    specs = None
+    if paired:
+        a.token, a.api, a.name = paired["token"], a.api or paired.get("api"), paired["name"]
+        from plypipe import device
+        specs = device.device_plan(device.probe(a.work if a.work.exists() else Path.home()))
+        print(f"[worker] paired PC {a.name}: {specs['why']}", flush=True)
     if not a.api or not a.token:
-        ap.error("set PLY_API and PLY_WORKER_TOKEN (or --api/--token)")
+        ap.error("set PLY_API and PLY_WORKER_TOKEN (or --api/--token), or pair this PC: python -m plypipe.enroll")
     api, idle_since = Api(a.api, a.token), time.time()
     print(f"[worker] {a.name} polling {a.api}", flush=True)
     deadline = float(os.environ.get("PLY_DEADLINE", 0))  # epoch seconds when this machine will be killed (Modal timeout)
@@ -791,17 +1034,37 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             print(f"[worker] less than {need_min:g} min left before this machine's deadline: not taking new jobs", flush=True)
             return 0
-        status, job = api.req("POST", "/v1/worker/claim", {"worker": a.name, "prefix": os.environ.get("PLY_CLAIM_PREFIX", "")})
+        body = {"worker": a.name, "prefix": os.environ.get("PLY_CLAIM_PREFIX", "")}
+        if specs:
+            body["specs"] = specs
+        try:
+            status, job = api.req("POST", "/v1/worker/claim", body)
+        except RuntimeError as e:
+            if not paired:
+                raise
+            if ": 401 " in str(e) or ": 403 " in str(e):
+                print("[worker] this PC's pairing was revoked or is no longer valid: pair again (start.bat, or python -m "
+                      "plypipe.enroll --again)", flush=True)
+                return 3
+            # a PC on a college network: an outage is a reason to wait, not to stop
+            print(f"[worker] cannot reach the API ({e}); trying again in a minute", flush=True)
+            time.sleep(60)
+            continue
         if status == 200 and job:
             print(f"[worker] claimed {job['id']} ({job['name']})", flush=True)
             took_job = True
             run_job(api, job, a.work, a.extra)
+            if STOP["signal"]:  # paused: the job folder (and its local restore point) stays for the next run here
+                print("[worker] stopped on request", flush=True)
+                return 0
             if not a.keep:
                 shutil.rmtree(a.work / job["id"], ignore_errors=True)
             idle_since = time.time()
             if a.once:
                 return 0
             continue
+        if STOP["signal"]:
+            return 0
         if a.idle_exit and time.time() - idle_since > a.idle_exit * 60:
             print("[worker] idle, exiting", flush=True)
             return 0
