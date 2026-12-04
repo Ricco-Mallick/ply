@@ -70,7 +70,7 @@ let objectsRoot: THREE.Group | null = null;
 let shell: Shell | null = null;
 let view: View = (params.get('view') as View) ?? 'walk';
 let wire = false;
-let meshLayer: THREE.Mesh | null = null;
+let meshLayer: THREE.Object3D | null = null;
 let meshLoading = false;
 let selected: THREE.Object3D | null = null;
 let hidden = new Set<string>();
@@ -301,30 +301,56 @@ el('#export').addEventListener('click', async () => {
   URL.revokeObjectURL(url);
 });
 
+function showMesh(visible: boolean) {
+  if (!meshLayer) return;
+  meshLayer.visible = visible;
+  if (room) room.visible = !visible;
+  if (objectsRoot) objectsRoot.visible = !visible;
+  document.querySelector('[data-mesh]')?.classList.toggle('on', visible);
+}
+
 async function toggleMesh() {
-  const btn = document.querySelector<HTMLButtonElement>('[data-mesh]');
-  if (meshLayer) { meshLayer.visible = !meshLayer.visible; btn?.classList.toggle('on', meshLayer.visible); return; }
+  if (meshLayer) {
+    if (!meshLayer.visible && measure.on && meshLayer.userData.visualOnly) setMeasure(false);
+    showMesh(!meshLayer.visible);
+    return;
+  }
   if (meshLoading) return;
   meshLoading = true;
   show('loading dense mesh…');
-  const url = new URL('mesh.ply', sceneBase).href;
   try {
-    const geo = await new PLYLoader().loadAsync(url);
-    geo.computeVertexNormals();
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02, side: THREE.DoubleSide });
-    meshLayer = new THREE.Mesh(geo, material);
+    await ready;
+    const preview = params.get('mesh');
+    const file = preview ?? sceneDoc?.mesh?.file ?? 'mesh.ply';
+    if (!/^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(glb|ply)$/i.test(file)) {
+      show('invalid mesh filename');
+      return;
+    }
+    const url = new URL(file, sceneBase).href;
+    if (/\.glb$/i.test(file)) {
+      const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+      meshLayer = (await new GLTFLoader().loadAsync(url)).scene;
+    } else {
+      const geo = await new PLYLoader().loadAsync(url);
+      geo.computeVertexNormals();
+      const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02, side: THREE.DoubleSide });
+      meshLayer = new THREE.Mesh(geo, material);
+    }
+    meshLayer.userData.visualOnly = preview !== null || sceneDoc?.mesh?.source === 'openmvs';
     meshLayer.name = 'dense-mesh';
-    meshLayer.position.y = 0;
     meshLayer.scale.setScalar(appliedScale);   // a correction may already be applied to the room
-    meshLayer.castShadow = meshLayer.receiveShadow = true;
+    let vertices = 0;
+    meshLayer.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      vertices += child.geometry.getAttribute('position').count;
+      child.castShadow = child.receiveShadow = true;
+    });
     scene.add(meshLayer);
-    // show the surface on its own: the proxies would z-fight with it
-    if (room) room.visible = false;
-    if (objectsRoot) objectsRoot.visible = false;
-    btn?.classList.add('on');
-    show(`dense mesh · ${(geo.attributes.position.count / 1e6).toFixed(2)}M vertices`);
-  } catch (e) {
-    show('no dense mesh for this job yet (the stage runs after export)');
+    if (measure.on && meshLayer.userData.visualOnly) setMeasure(false);
+    showMesh(true);
+    show(`dense mesh · ${vertices.toLocaleString()} vertices`);
+  } catch {
+    show('could not load the dense mesh for this scene');
   } finally { meshLoading = false; }
 }
 document.querySelector<HTMLButtonElement>('[data-mesh]')?.addEventListener('click', toggleMesh);
@@ -388,6 +414,7 @@ function paintScale() {
 }
 
 function setMeasure(on: boolean) {
+  if (on && meshLayer?.userData.visualOnly && meshLayer.visible) showMesh(false);
   measure.on = on;
   const btn = el<HTMLButtonElement>('#measure');
   btn.classList.toggle('on', on);
@@ -783,5 +810,5 @@ async function loadLidar() {
 addEventListener('resize', resize);
 resize();
 loop();
-loadLidar().then((done) => { if (!done) load().catch((e) => show(`could not load: ${e}`)); });
+const ready = loadLidar().then((done) => { if (!done) return load(); }).catch((e) => show(`could not load: ${e}`));
 void openPlaceSearch();

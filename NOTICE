@@ -35,6 +35,11 @@ Pipeline
 - gsplat — Apache-2.0 — https://github.com/nerfstudio-project/gsplat (pinned commit 512d366)
 - COLMAP — BSD-3-Clause — https://github.com/colmap/colmap
 - pycolmap / pycolmap-cuda12 — BSD-3-Clause
+- OpenMVS v2.4.0 — AGPL-3.0. The optional mesh command runs the unmodified standalone tools.
+  Source and licence: https://github.com/cdcseacave/openMVS/tree/v2.4.0
+  CGAL components retain their upstream GPL or LGPL terms. Binary build artifacts include the
+  OpenMVS source and licence and the dependency notices supplied by vcpkg.
+- trimesh — MIT; Pillow — HPND. Used to package the mesh and its photographs as a GLB.
 - PyTorch / torchvision — BSD-3-Clause
 - numpy — BSD-3-Clause; OpenCV (opencv-python-headless) — Apache-2.0
 - Hugging Face transformers — Apache-2.0

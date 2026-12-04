@@ -15,6 +15,7 @@ export type Reference = {
 };
 /** The scene.json fields the viewer reads and a rescale rewrites. Everything else in the file passes through untouched. */
 export type SceneDocument = {
+  mesh?: { file?: string; source?: string };
   scale?: number;
   scaleSource?: string;
   reference?: Reference;
