@@ -27,6 +27,8 @@ export interface SceneManifest {
   stairs?: { from: number; to: number; path: [number, number, number][] }[];
   /** photos training never saw, with their exact cameras (pipeline heldout.py): the photo-vs-twin check */
   heldOut?: HeldOut[];
+  /** a note shown with this twin on the loading screen and, until dismissed, in the corner while walking */
+  notice?: { title?: string; text: string };
   /** cinematic tour keyframes (pipeline tour.py) */
   tour?: { pos: [number, number, number]; target: [number, number, number]; fov: number; dur: number }[];
 }
@@ -131,6 +133,10 @@ async function normalise(raw: any, base: URL): Promise<SceneManifest> {
       m.stairs = (Array.isArray(raw.stairs) ? raw.stairs : []).filter((st: any) => Number.isInteger(st?.from) && Number.isInteger(st?.to) && st.from < lv.length && st.to < lv.length
         && Array.isArray(st.path) && st.path.length >= 2 && st.path.every(ok3));
     }
+  }
+  // a note shown with the twin: plain text only (rendered as text, never as HTML), bounded in length
+  if (raw.notice && typeof raw.notice.text === 'string' && raw.notice.text.trim()) {
+    m.notice = { text: raw.notice.text.slice(0, 600), title: typeof raw.notice.title === 'string' ? raw.notice.title.slice(0, 80) : undefined };
   }
   if (Array.isArray(raw.heldOut)) {
     const ok = (a: unknown, n: number) => Array.isArray(a) && a.length === n && a.every(v => typeof v === 'number' && Number.isFinite(v));
