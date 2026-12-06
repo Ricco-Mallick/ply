@@ -65,5 +65,11 @@ def build(out: Path, dest: Path | None = None) -> list[Path]:
             files.append(dest / "coverage.png")
         except Exception as e:  # noqa: BLE001
             meta["coverage"] = {"error": str(e)[:160]}
+    sj = out / "scene.json"
+    if sj.exists():  # printed markers found by align (plypipe.marker): the phone locks onto them for the AR view
+        try:
+            meta["anchors"] = json.loads(sj.read_text()).get("anchors") or []
+        except ValueError:
+            pass
     _write(dest / "preview.json", json.dumps(meta).encode())
     return files

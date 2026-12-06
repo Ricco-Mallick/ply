@@ -162,7 +162,12 @@ def gaps(grid: np.ndarray, meta: dict, r: np.ndarray, c: np.ndarray, nv: np.ndar
             want = centre + normal * STAND_BACK_M
             stand = free_xz[np.argmin(np.linalg.norm(free_xz - want, axis=1))] if len(free_xz) else want
             face = centre - stand
+            along = np.array([-normal[1], normal[0]])          # along the wall face
+            u = (xz - centre) @ along
+            ends = [centre + along * (u.min() - cell / 2), centre + along * (u.max() + cell / 2)]
             out.append({"centre": [round(float(centre[0]), 2), round(float(centre[1]), 2)], "lengthM": round(length, 2),
+                        "ends": [[round(float(e[0]), 2), round(float(e[1]), 2)] for e in ends],
+                        "normal": [round(float(normal[0]), 3), round(float(normal[1]), 3)],
                         "views": int(views[ids].sum()), "unseenShare": round(float(np.mean(views[ids] == 0)), 2),
                         "openEdgeShare": round(float(np.mean(grid[rr, cc] == UNKNOWN)), 2),
                         "standAt": [round(float(stand[0]), 2), round(float(stand[1]), 2)],

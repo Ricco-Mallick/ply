@@ -52,6 +52,13 @@ def _stage_fn(name: str):
     raise KeyError(name)
 
 
+def _add_marker_sheet(sub) -> None:
+    m = sub.add_parser("marker-sheet", help="an A4 PDF of a printed anchor marker (true scale + AR anchor; plypipe.marker)")
+    m.add_argument("--out", type=Path, required=True)
+    m.add_argument("--id", type=int, default=0, help="marker id, 0-49 (one per entrance)")
+    m.add_argument("--size", type=float, default=0.18, help="black square side in metres")
+
+
 def _add_rescale(sub) -> None:
     r = sub.add_parser("rescale", help="rescale a finished twin (a published folder or a job folder) to a measured length, without retraining")
     r.add_argument("folder", type=Path, help="the twin folder: scene.json and the files next to it")
@@ -205,6 +212,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="leave MCMC's position noise and scale regulariser at gsplat's values for a normalised world. By default they follow the median camera distance: training runs in metres, and unscaled noise is that distance squared too strong (a 5 m classroom block: 25x, which scattered and faded 99%% of the splats over a 15k-step run, 9.8 dB held-out)")
     g.add_argument("--plane-seed", dest="plane_seed", action="store_true", default=None,
                    help="start training with splats on the walls and ceiling found from the solve (plypipe.planeseed; R3 bench F2)")
+    g.add_argument("--marker-size", dest="marker_size", type=float, default=None,
+                   help="printed anchor marker side in metres (default 0.18, the sheet from `plypipe marker-sheet`)")
+    g.add_argument("--no-marker", dest="no_marker", action="store_true", default=None,
+                   help="do not look for printed anchor markers (scale and AR anchor)")
     g.add_argument("--fill-ceiling", dest="fill_ceiling", action="store_true", default=None,
                    help="after export's floor fill, complete a filmed ceiling where the walls meet it (plypipe.wallfill; opt-in: "
                         "it can cloud over ceiling the twin already rendered)")
@@ -255,6 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--max-threads", type=int, default=0, help="OpenMVS thread limit (0 uses all available cores)")
     m.add_argument("--max-components", type=int, default=200, help="maximum connected pieces accepted for texture export")
     _add_rescale(sub)
+    _add_marker_sheet(sub)
     _add_priors(sub, r)
     lp = sub.add_parser("lidar", help="a laser scan (points .npz from scripts/lidar/inspect_e57.py, or a coloured .ply) as a twin: no training")
     lp.add_argument("input", type=Path, help="points-1cm.npz (points, colors, stations) or a coloured PLY")
@@ -299,6 +311,9 @@ def main(argv: list[str] | None = None) -> int:
             ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)
         except Exception:
             pass
+    if a.cmd == "marker-sheet":
+        from plypipe import marker
+        return marker.main(a)
     if a.cmd == "rescale":
         from plypipe import rescale
         return rescale.main(a)
