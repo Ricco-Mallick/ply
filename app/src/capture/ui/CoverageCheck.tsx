@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Glass } from '../../shared/Glass';
 import { DEFAULT_SETTINGS, backendReady, serverName, getHealth, getJob, getPreview, sceneUrl, setTeamKey, teamKey, upload, type Health, type Job, type Preview } from '../lib/backend';
+import { clipLostSpans, type Span } from '../lib/coverageSpans';
 import type { Capture } from '../lib/store';
 import { CloudView } from './CloudView';
 import { CoverageArView } from './CoverageAr';
@@ -12,18 +13,15 @@ import { arSupported } from '../lib/ar';
 import { stageLabel, stagePct } from './Status';
 import { fmtTime } from './viz';
 
+export type { Span } from '../lib/coverageSpans';
+
 const G = [61 / 255, 220 / 255, 151 / 255], O = [1, 184 / 255, 77 / 255], R = [242 / 255, 85 / 255, 90 / 255];
-export interface Span { clipId: string; from: number; to: number }
 
 /** Runs of 2+ frames that camera solving could not place, padded a little: the parts worth reshooting. */
 export function lostSpans(c: Capture, p: Preview): Span[] {
-  const out: Span[] = [];
-  for (const k of c.clips) {
-    const fr = p.frames.filter(f => f.clip === serverName(k.name) && f.t != null).sort((a, b) => a.t! - b.t!); let run: typeof fr = [];
-    const flush = () => { if (run.length >= 2) out.push({ clipId: k.id, from: Math.max(0, run[0].t! - .5), to: Math.min(k.duration || 1e9, run[run.length - 1].t! + .5) }); run = []; };
-    for (const f of fr) { if (!f.registered) run.push(f); else flush(); } flush();
-  }
-  return out;
+  return c.clips.flatMap(k => clipLostSpans(k.id, k.duration, p.frames
+    .filter(f => f.clip === serverName(k.name) && f.t != null)
+    .map(f => ({ t: f.t!, lost: !f.registered }))));
 }
 
 export function CoverageCheck({ capture, onPreview, onReplace }: { capture: Capture; onPreview: (jobId: string) => void; onReplace: (s: Span) => void }) {

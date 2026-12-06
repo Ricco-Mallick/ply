@@ -45,17 +45,22 @@ function solve(A: number[][], b: number[]): number[] | null {  // Gaussian elimi
   return M.map((row, i) => row[n] / row[i]);
 }
 
-/** Homography from the marker plane (X, Y in metres) to pixels, from the 4 corners (top-left, top-right,
-    bottom-right, bottom-left as printed: the order OpenCV and js-aruco2 both return). */
-export function homography(px: Px[], size: number): number[][] | null {
-  const h = size / 2, P = [[-h, h], [h, h], [h, -h], [-h, -h]], A: number[][] = [], b: number[] = [];
+/** Four point correspondences on a plane. Normalised image coordinates keep the solve well-conditioned. */
+export function fitHomography(src: Px[], dst: Px[]): number[][] | null {
+  const A: number[][] = [], b: number[] = [];
   for (let i = 0; i < 4; i++) {
-    const [X, Y] = P[i], { x, y } = px[i];
+    const { x: X, y: Y } = src[i], { x, y } = dst[i];
     A.push([X, Y, 1, 0, 0, 0, -x * X, -x * Y]); b.push(x);
     A.push([0, 0, 0, X, Y, 1, -y * X, -y * Y]); b.push(y);
   }
   const s = solve(A, b); if (!s) return null;
   return [[s[0], s[1], s[2]], [s[3], s[4], s[5]], [s[6], s[7], 1]];
+}
+
+/** Marker plane (metres) to pixels, ordered top-left, top-right, bottom-right, bottom-left. */
+export function homography(px: Px[], size: number): number[][] | null {
+  const h = size / 2;
+  return fitHomography([{ x: -h, y: h }, { x: h, y: h }, { x: h, y: -h }, { x: -h, y: -h }], px);
 }
 
 const norm = (v: number[]) => { const n = Math.hypot(...v); return v.map(x => x / n); };
