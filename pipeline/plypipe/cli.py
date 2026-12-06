@@ -52,6 +52,13 @@ def _stage_fn(name: str):
     raise KeyError(name)
 
 
+def _add_marker_sheet(sub) -> None:
+    m = sub.add_parser("marker-sheet", help="an A4 PDF of a printed anchor marker (true scale + AR anchor; plypipe.marker)")
+    m.add_argument("--out", type=Path, required=True)
+    m.add_argument("--id", type=int, default=0, help="marker id, 0-49 (one per entrance)")
+    m.add_argument("--size", type=float, default=0.18, help="black square side in metres")
+
+
 def _add_rescale(sub) -> None:
     r = sub.add_parser("rescale", help="rescale a finished twin (a published folder or a job folder) to a measured length, without retraining")
     r.add_argument("folder", type=Path, help="the twin folder: scene.json and the files next to it")
@@ -203,6 +210,17 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--random-bkgd", action="store_true", help="random training backgrounds: no see-through splats")
     g.add_argument("--no-scale-mcmc", dest="scale_mcmc", action="store_false", default=True,
                    help="leave MCMC's position noise and scale regulariser at gsplat's values for a normalised world. By default they follow the median camera distance: training runs in metres, and unscaled noise is that distance squared too strong (a 5 m classroom block: 25x, which scattered and faded 99%% of the splats over a 15k-step run, 9.8 dB held-out)")
+    g.add_argument("--plane-seed", dest="plane_seed", action="store_true", default=None,
+                   help="start training with splats on the walls and ceiling found from the solve (plypipe.planeseed; R3 bench F2)")
+    g.add_argument("--marker-size", dest="marker_size", type=float, default=None,
+                   help="printed anchor marker side in metres (default 0.18, the sheet from `plypipe marker-sheet`)")
+    g.add_argument("--no-marker", dest="no_marker", action="store_true", default=None,
+                   help="do not look for printed anchor markers (scale and AR anchor)")
+    g.add_argument("--fill-ceiling", dest="fill_ceiling", action="store_true", default=None,
+                   help="after export's floor fill, complete a filmed ceiling where the walls meet it (plypipe.wallfill; opt-in: "
+                        "it can cloud over ceiling the twin already rendered)")
+    g.add_argument("--fill-walls", dest="fill_walls", action="store_true", default=None,
+                   help="after export's floor fill, also fill gaps in walls and ceilings (plypipe.wallfill; R3 bench F1)")
     g.add_argument("--scale-mcmc", dest="scale_mcmc", action="store_true", help=argparse.SUPPRESS)  # the old opt-in, now the default
     g.add_argument("--antialiased", dest="antialiased", action="store_true", default=True,
                    help="antialias the splats while training (on by default; --no-antialias turns it off)")
@@ -231,12 +249,26 @@ def build_parser() -> argparse.ArgumentParser:
                    help="export: keep the layout measured from the camera solve's sparse points (the default)")
     g.add_argument("--mesh", choices=["colmap", "tsdf"], default="colmap",
                    help="colmap (default): the mesh stage's COLMAP patch-match stereo and Poisson, mesh.ply. tsdf: export fuses the depth of its dense "
-                        "pass into mesh.glb (about 300k triangles, vertex colours) and collision.glb (about 20k); needs a GPU and the dense pass")
+                        "pass into mesh.glb (about 300k triangles, vertex colours) and collision.glb (about 20k); needs a GPU and the dense pass. "
+                        "For post-publication review of a textured mesh, use the openmvs subcommand.")
     g.add_argument("--no-clean", action="store_true",
                    help="export without the cleanup filters (near-invisible Gaussians, oversized blobs); the lidar subcommand has its own")
     g.add_argument("--mesh-keep-raw", action="store_true",
                    help="--mesh tsdf: also save the extraction before anything is dropped or simplified, as mesh_raw.npz (hundreds of MB)")
+    m = sub.add_parser("openmvs", help="build a textured mesh from a finished, aligned job for separate review")
+    m.add_argument("job", type=Path, help="job with data/sparse/0 and undistorted photos")
+    m.add_argument("--out", type=Path, required=True, help="new directory for the mesh candidate and report")
+    m.add_argument("--bin-dir", type=Path, help="directory containing the OpenMVS executables (default: PATH)")
+    m.add_argument("--surface", type=Path, help="texture an existing PLY mesh in the same aligned metre frame")
+    m.add_argument("--refine", action="store_true", help="run the optional OpenMVS mesh refinement before texturing")
+    m.add_argument("--resolution-level", type=int, choices=range(5), default=1, help="image pyramid level (0 is full resolution)")
+    m.add_argument("--min-resolution", type=int, default=640, help="minimum long edge in pixels for the image pyramid")
+    m.add_argument("--max-threads", type=int, default=0, help="OpenMVS thread limit (0 uses all available cores)")
+    m.add_argument("--max-components", type=int, default=200, help="maximum connected pieces accepted for texture export")
+    m.add_argument("--seam-leveling", choices=["global", "local", "off"], default="off",
+                   help="colour matching across texture seams; both OpenMVS passes blacked out most charts on our CPU build, so off by default")
     _add_rescale(sub)
+    _add_marker_sheet(sub)
     _add_priors(sub, r)
     lp = sub.add_parser("lidar", help="a laser scan (points .npz from scripts/lidar/inspect_e57.py, or a coloured .ply) as a twin: no training")
     lp.add_argument("input", type=Path, help="points-1cm.npz (points, colors, stations) or a coloured PLY")
@@ -271,6 +303,9 @@ def _priors_main(a) -> int:  # noqa: ANN001
 
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
+    if a.cmd == "openmvs":
+        from plypipe import openmvs
+        return openmvs.main(a)
     if os.environ.get("PLY_PDEATHSIG") == "1":  # started by a worker: if the worker dies, stop (training saves first)
         try:
             import ctypes
@@ -278,6 +313,9 @@ def main(argv: list[str] | None = None) -> int:
             ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)
         except Exception:
             pass
+    if a.cmd == "marker-sheet":
+        from plypipe import marker
+        return marker.main(a)
     if a.cmd == "rescale":
         from plypipe import rescale
         return rescale.main(a)

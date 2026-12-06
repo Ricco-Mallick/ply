@@ -369,6 +369,14 @@ def run_stage(ctx: Ctx) -> dict:
         ctx.log.emit("export", "progress", f"floaters: removed {clean_stats['removedIsolated']} isolated and "
                      f"{clean_stats['removedFaint']} faint splats, kept {clean_stats['kept']}")
     filled = _fill_floor(ctx, cleaned) if ctx.opt("fill", True) is not False else None
+    # ceiling completion and wall patching are both opt-in (--fill-ceiling, --fill-walls). R3 bench: the ceiling fill cut
+    # the laser-scored "holes looking up" 21 -> 3 %, but on held-out photos it painted a grey cloud over ceiling the twin
+    # already rendered (one held-out view lost over 9 dB); wall patching did not reduce the holes a visitor sees
+    ceil_on, walls_on = bool(ctx.opt("fill_ceiling")), bool(ctx.opt("fill_walls"))
+    if ctx.opt("fill", True) is not False and (ceil_on or walls_on):
+        walls_rep = _fill_walls(ctx, cleaned, walls=walls_on, ceiling=ceil_on)
+        if filled is not None and walls_rep is not None:
+            filled = {**filled, "walls": walls_rep}
     clipped = clean_mod.clipped_fraction(cleaned)
     if viewer is None:
         try:  # what the viewer will show, scored on the held-out photos (GPU only; None elsewhere)
@@ -524,6 +532,26 @@ def _fill_floor(ctx: Ctx, cleaned: Path) -> dict | None:
         return rep
     except Exception as e:
         ctx.log.emit("export", "warn", f"floor fill skipped: {str(e)[:160]}")
+        return {"skipped": str(e)[:160]}
+
+
+def _fill_walls(ctx: Ctx, cleaned: Path, walls: bool = False, ceiling: bool = False) -> dict | None:
+    """Complete the ceiling where it was filmed (--fill-ceiling) and patch gaps in walls (--fill-walls), plypipe.wallfill.
+    Best effort, like the floor fill."""
+    try:
+        from plypipe import colmap_txt, wallfill
+        scene = read_scene(ctx) or {}
+        floors = [float(L["floorY"]) for L in scene.get("levels") or []] or [float(scene.get("floorY") or 0.0)]
+        cams, _, _ = colmap_txt.read_model(ctx.data_dir / "sparse" / "0").cameras()
+        out = cleaned.with_name("scene_wallfill.ply")
+        rep = wallfill.fill_surfaces(cleaned, out, cams, floors, walls=walls, ceiling=ceiling, synth=ceiling)  # synth: only where the walls meet a seen ceiling
+        if rep["added"]:
+            out.replace(cleaned)
+            ctx.log.emit("export", "progress", f"{' + '.join(n for n, on in (('wall', walls), ('ceiling', ceiling)) if on)} fill: {rep['added']} splats added")
+        return {"added": rep["added"], "levels": [{k: v for k, v in L.items() if k != "walls"} | {"walls": len(L.get("walls", []))}
+                                                  for L in rep["levels"]]}
+    except Exception as e:  # noqa: BLE001
+        ctx.log.emit("export", "warn", f"wall fill skipped: {str(e)[:160]}")
         return {"skipped": str(e)[:160]}
 
 

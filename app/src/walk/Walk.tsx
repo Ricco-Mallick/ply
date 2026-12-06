@@ -135,7 +135,7 @@ export function Walk() {
           {/* AR is built but not signed off yet: hidden until it has been tested on a device, so
               judges do not review an unfinished feature. Flip AR_ENABLED to bring the button back. */}
           {AR_ENABLED && entered && engine && manifest && base && <ArLauncher places={arData.places.filter(p => p.pinned).map(p => ({ id: p.id, name: p.name, x: p.p[0], z: p.p[2] }))} nav={arData.nav}
-            splatUrl={new URL(manifest.splat, base).href} bounds={manifest.bounds ?? null} floorY={engine.floorY} />}
+            splatUrl={new URL(manifest.splat, base).href} bounds={manifest.bounds ?? null} floorY={engine.floorY} anchors={manifest.anchors ?? []} />}
           {entered && engine && <QualityControl engine={engine} />}
           {entered && <Glass as="button" className="tour-btn pill opt" opts={{ shader: false, press: true }} title="Display exposure: [ dimmer, ] brighter, \\ reset" aria-label={`Exposure ${Math.round(exposure * 100)} percent`} onClick={() => setExposure(e => e >= 1.55 ? .7 : +(e + .1).toFixed(2))}>☀ {Math.round(exposure * 100)}%</Glass>}
           <Glass as="button" className="icon pill opt" opts={{ shader: false, press: true }} aria-label="Controls" aria-pressed={help} onClick={() => setHelp(h => !h)}>?</Glass>

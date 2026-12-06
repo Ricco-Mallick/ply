@@ -449,6 +449,7 @@ def _refill(ctx: Ctx, pycolmap, db: Path, images: Path, best, features: str, mat
             cam_of.setdefault(index[im.name]["clip"], im.camera_id)
     report = {"before": len(reg), "frames": len(names), "rounds": [], "kept": 0}
     missing_clips: set[str] = set()
+    tried_failed: set[str] = set()
     t_start = time.time()
     for r in range(rounds):
         if time.time() - t_start > budget_s:
@@ -520,12 +521,16 @@ def _refill(ctx: Ctx, pycolmap, db: Path, images: Path, best, features: str, mat
         else:
             recovered = 0
         failed = [n for n in new if n not in reg]
-        for n in failed + gone:
+        # a frame that failed keeps its file until the rounds end: its features stay in the database, and a later
+        # round's solve can still register it (a bench room: the model then named a photo that was gone and
+        # training died on a KeyError)
+        for n in gone:
             (images / n).unlink(missing_ok=True)
             if masks is not None:
                 (masks / people.mask_name(n)).unlink(missing_ok=True)
             index.pop(n, None)
-        refill.update_index(ctx.out, [], set(failed) | set(gone))
+        refill.update_index(ctx.out, [], set(gone))
+        tried_failed.update(failed)
         kept = [n for n in new if n in reg]
         names = sorted(set(names) - set(gone) - set(failed) | set(kept))
         report["kept"] += len(kept)
@@ -536,6 +541,22 @@ def _refill(ctx: Ctx, pycolmap, db: Path, images: Path, best, features: str, mat
                      f"{len(reg)} of {len(names)} frames now have a camera")
         if not kept and not recovered:
             break
+    late = tried_failed & reg                      # failed in their round, registered by a later one: kept
+    drop = sorted(tried_failed - reg)
+    masks = _masks(ctx)
+    for n in drop:
+        (images / n).unlink(missing_ok=True)
+        if masks is not None:
+            (masks / people.mask_name(n)).unlink(missing_ok=True)
+    refill.update_index(ctx.out, [], set(drop))
+    report["lateRegistered"] = len(late)
+    missing = [im for im in best.images.values() if im.has_pose and not (images / im.name).is_file()]
+    for im in missing:                             # never hand the trainer a camera without its photo
+        best.deregister_frame(im.frame_id)
+    if missing:
+        ctx.log.emit("sfm", "warn", f"refill: {len(missing)} solved frames had no photo on disk and were dropped")
+        reg = {im.name for im in best.images.values() if im.has_pose}
+        report["droppedNoFile"] = len(missing)
     if missing_clips:
         ctx.log.emit("sfm", "warn", f"refill could not reach {', '.join(sorted(missing_clips))} on this machine (a resumed run "
                      "or a CPU solve box): those gaps stay")

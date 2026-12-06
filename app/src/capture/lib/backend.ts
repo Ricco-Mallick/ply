@@ -171,7 +171,10 @@ export async function saveToDevice(c: Capture, s: Settings) {
 
 /** The coverage check's result: sparse points (xyz, rgb, how many frames saw each) and every frame's clip, second and fate. */
 export interface PreviewFrame { frame: string; clip: string | null; t: number | null; registered: boolean; c: number[] | null; }
-export interface Preview { pts: Float32Array; rgb: Uint8Array; views: Uint8Array; frames: PreviewFrame[]; registered: number; total: number; aligned: boolean; }
+export interface CoverageGap { centre: number[]; ends?: number[][]; normal?: number[]; lengthM: number; views: number; unseenShare: number; openEdgeShare: number; standAt: number[]; faceYawDeg: number; }
+/** Walls the camera never faced (plypipe.coverage), from the same quick solve: a top view and where to stand to film each gap. */
+export interface Coverage { image?: string; gaps?: CoverageGap[]; wallSeenShare?: number; error?: string; }
+export interface Preview { pts: Float32Array; rgb: Uint8Array; views: Uint8Array; frames: PreviewFrame[]; registered: number; total: number; aligned: boolean; coverage?: Coverage; anchors?: import('../../shared/anchorLock').Anchor[]; }
 export async function getPreview(jobId: string, signal?: AbortSignal): Promise<Preview> {
   const [b, j] = await Promise.all([fetch(`${sceneUrl(jobId)}preview.bin`, { signal }), fetch(`${sceneUrl(jobId)}preview.json`, { signal })]);
   if (!b.ok || !j.ok) throw new Error('The coverage preview is not ready');

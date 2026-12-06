@@ -126,6 +126,10 @@ def run_stage(ctx: Ctx) -> dict:
     spawn_pos = [inside(float(c2[0][0]), b0["min"][0] + 0.6, b0["max"][0] - 0.6), 1.6,
                  inside(float(c2[0][2]), b0["min"][2] + 0.6, b0["max"][2] - 0.6)]
     spawn = {"position": spawn_pos, "lookAt": [spawn_pos[0] + float(fwd[0]), 1.6, spawn_pos[2] + float(fwd[2])]}
+    mk = ctx.out / "markers.json"
+    if mk.exists():  # where each printed marker is in the twin, for the phone to lock onto (AR coverage, AR navigation)
+        from plypipe import marker as marker_mod
+        extra["anchors"] = marker_mod.anchors(json.loads(mk.read_text()), T)
     scene = update_scene(ctx, {
         "version": 1,
         "units": "meters",
@@ -192,6 +196,13 @@ def _scale_source(ctx: Ctx, model, T: np.ndarray, info: dict) -> tuple[np.ndarra
             extra.update({"reference": None, "scaleFallback": "the reference measurement belongs to a different camera solve"})
         else:
             prior, scene_scale = "reference", float(ref["scale"])
+    markers = _markers(ctx, model)
+    if prior is None and info["scaleSource"] != "ar-poses" and markers:
+        from plypipe import marker as marker_mod
+        got = marker_mod.scale_from(markers)
+        if got:
+            prior, scene_scale = "marker", got[0]
+            extra["markerScale"] = {**got[1], "cameraHeightScale": info["scale"]}
     if prior is None and info["scaleSource"] != "ar-poses":
         from plypipe.stages import priors
         if ctx.opt("priors") and not (ctx.out / priors.RESULT).exists():  # --priors: measure now (GPU); a failure is not the run's
@@ -216,6 +227,25 @@ def _scale_source(ctx: Ctx, model, T: np.ndarray, info: dict) -> tuple[np.ndarra
     info = {**info, "scale": scene_scale, "scaleSource": prior}
     ctx.log.emit("align", "progress", f"scale {scene_scale:.4f} from {prior}")
     return T, info, extra
+
+
+def _markers(ctx: Ctx, model) -> list[dict]:
+    """Printed anchor markers in the undistorted frames (plypipe.marker), saved to markers.json; [] without one.
+    Best effort: a failure here is logged and the scale falls through to the next source."""
+    from plypipe import marker as marker_mod
+    f = ctx.out / "markers.json"
+    f.unlink(missing_ok=True)
+    if ctx.opt("no_marker"):
+        return []
+    try:
+        found = marker_mod.find(model, ctx.dense_dir / "images", float(ctx.opt("marker_size") or marker_mod.SIZE_M),
+                                lambda m: ctx.log.emit("align", "progress", m))
+    except Exception as e:  # noqa: BLE001
+        ctx.log.emit("align", "warn", f"marker search skipped: {type(e).__name__}: {str(e)[:200]}")
+        return []
+    if found:
+        f.write_text(json.dumps(found, indent=1))
+    return found
 
 
 def _ar_transform(ctx: Ctx, model, centers: np.ndarray, pts: np.ndarray):

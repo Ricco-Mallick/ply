@@ -5,8 +5,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Glass } from '../shared/Glass';
 import { ArDollhouse, ArNavigator, arSupported, type NavPlace } from './ar';
 import type { Navigator } from '../lab/places';
+import type { Anchor } from '../shared/anchorLock';
 
-export function ArLauncher({ places, nav, splatUrl, bounds, floorY }: { places: NavPlace[]; nav: Navigator | null; splatUrl: string | null; bounds: { min: number[]; max: number[] } | null; floorY: number }) {
+export function ArLauncher({ places, nav, splatUrl, bounds, floorY, anchors = [] }: { places: NavPlace[]; nav: Navigator | null; splatUrl: string | null; bounds: { min: number[]; max: number[] } | null; floorY: number; anchors?: Anchor[] }) {
   const [ok, setOk] = useState(false); const [menu, setMenu] = useState(false); const [err, setErr] = useState<string | null>(null);
   const [run, setRun] = useState<ArNavigator | ArDollhouse | null>(null); const hud = useRef<HTMLDivElement>(null);
   const tick = useRef(0); useSyncExternalStore(cb => run ? run.on(() => { tick.current++; cb(); }) : () => {}, () => tick.current);
@@ -15,11 +16,11 @@ export function ArLauncher({ places, nav, splatUrl, bounds, floorY }: { places: 
   if (!ok) return null;
   const start = async (kind: 'nav' | 'doll') => {
     setMenu(false); setErr(null); document.exitPointerLock?.();
-    const r = kind === 'nav' ? new ArNavigator(places, nav!) : new ArDollhouse(splatUrl!, bounds, floorY);
+    const r = kind === 'nav' ? new ArNavigator(places, nav!, anchors) : new ArDollhouse(splatUrl!, bounds, floorY);
     setRun(r);
     try { await r.start(hud.current!); r.session.addEventListener('end', () => setRun(null)); } catch (e) { setRun(null); setErr(`AR could not start: ${(e as Error).message}`); }
   };
-  const canNav = places.length >= 2 && !!nav;
+  const canNav = !!nav && (places.length >= 2 || (anchors.length > 0 && places.length >= 1));
   const n = run instanceof ArNavigator ? run : null, d = run instanceof ArDollhouse ? run : null;
   return (
     <>
@@ -33,12 +34,17 @@ export function ArLauncher({ places, nav, splatUrl, bounds, floorY }: { places: 
       <div ref={hud} className="arx" hidden={!run}
         onPointerDown={e => { if (d?.placed) drag.current = e.clientX; }} onPointerMove={e => { if (d && drag.current != null) { d.turn(e.clientX - drag.current); drag.current = e.clientX; } }} onPointerUp={() => { drag.current = null; }}>
         <div className="arx-top"><span className="arx-pill mono">{n ? 'AR navigation' : 'AR dollhouse'}</span><button className="arx-x" onClick={() => run?.stop()} aria-label="Leave AR">×</button></div>
-        {n && (n.step === 'align1' || n.step === 'align2') && <div className="arx-card">
+        {n && (n.step === 'align1' || n.step === 'align2') && n.lock && <div className="arx-card">
+          <span className="mono">Line up · {n.lock.state === 'seen' ? 'sheet found, hold still' : 'point at the Ply sheet'}</span>
+          <b>Point the camera at the printed Ply sheet{n.lock.quality ? ` (${Math.round(n.lock.quality.spreadM * 100)} cm)` : ''}.</b>
+          {n.places.length >= 2 && <span className="mono">No sheet here? Tap two places below instead.</span>}
+        </div>}
+        {n && (n.step === 'align1' || n.step === 'align2') && n.places.length >= 2 && <div className="arx-card">
           <span className="mono">Line up · {n.step === 'align1' ? '1' : '2'} of 2</span>
           <b>Aim the ring at the floor right in front of <em>{n.anchors[n.step === 'align1' ? 0 : 1].name}</em>, then tap Here.</b>
           <button className="btn" onClick={() => n.tap()}>Here</button>
         </div>}
-        {n?.step === 'pick' && <div className="arx-card"><span className="mono">Lined up{n.fit ? ` · scale ${n.fit.scale.toFixed(2)}` : ''}</span><b>Where to?</b>
+        {n?.step === 'pick' && <div className="arx-card"><span className="mono">Lined up{n.lockedBy === 'marker' ? ' to the sheet' : n.fit ? ` · scale ${n.fit.scale.toFixed(2)}` : ''}</span><b>Where to?</b>
           {n.warning && <p className="arx-warn">{n.warning}</p>}
           <div className="arx-picks">{n.places.map(p => <button key={p.id} onClick={() => n.go(p)}>{p.name}</button>)}</div>
           <button className="btn ghost" onClick={() => n.realign()}>Realign</button></div>}

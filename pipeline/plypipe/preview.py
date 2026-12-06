@@ -53,5 +53,23 @@ def build(out: Path, dest: Path | None = None) -> list[Path]:
     frames = [{"frame": f, "clip": src.get(f, {}).get("clip"), "t": src.get(f, {}).get("t"), "registered": f in reg, "c": reg.get(f)} for f in all_frames]
     meta = {"version": 1, "aligned": aligned, "points": int(len(keep)), "frames": frames,
             "registered": sum(1 for f in frames if f["registered"]), "total": len(frames)}
+    files = [dest / "preview.bin", dest / "preview.json"]
+    if aligned:  # the coverage map (plypipe.coverage): which walls to film again, before anything is trained
+        try:
+            from plypipe import coverage
+            from plypipe.stages import occupancy
+            grid, gmeta = occupancy.grid_from_model(model, cell=0.1)
+            cov = coverage.run(grid, gmeta, model, dest)
+            meta["coverage"] = {"image": "coverage.png", "gaps": cov["gaps"][:9], "wallSeenShare": cov["wallSeenShare"],
+                                "cellSize": gmeta["cellSize"], "origin": gmeta["origin"], "width": gmeta["width"], "height": gmeta["height"]}
+            files.append(dest / "coverage.png")
+        except Exception as e:  # noqa: BLE001
+            meta["coverage"] = {"error": str(e)[:160]}
+    sj = out / "scene.json"
+    if sj.exists():  # printed markers found by align (plypipe.marker): the phone locks onto them for the AR view
+        try:
+            meta["anchors"] = json.loads(sj.read_text()).get("anchors") or []
+        except ValueError:
+            pass
     _write(dest / "preview.json", json.dumps(meta).encode())
-    return [dest / "preview.bin", dest / "preview.json"]
+    return files

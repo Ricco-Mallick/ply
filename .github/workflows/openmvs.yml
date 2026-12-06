@@ -1,0 +1,72 @@
+name: OpenMVS binaries
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/openmvs-round3]
+    paths:
+      - .github/workflows/openmvs.yml
+      - pipeline/scripts/build_openmvs.sh
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [cpu, cuda-sm75]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: cdcseacave/openMVS
+          ref: 58117204c86bbb11a0b25b26a8987676cf11274d
+          path: upstream
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/vcpkg
+          ref: ef7dbf94b9198bc58f45951adcf1f041fcbc5ea0
+          path: vcpkg
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y autoconf-archive automake bison build-essential libltdl-dev libtool nasm ninja-build pkg-config xorg-dev libgl-dev libglu1-mesa-dev
+          vcpkg/bootstrap-vcpkg.sh -disableMetrics
+      - name: Install the CUDA 12.8 compiler for the Kaggle T4
+        if: matrix.variant == 'cuda-sm75'
+        run: |
+          curl -fsSLO https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/x86_64/cuda-keyring_1.1-1_all.deb
+          sudo dpkg -i cuda-keyring_1.1-1_all.deb
+          sudo apt-get update -q
+          sudo apt-get install -y cuda-nvcc-12-8 cuda-cudart-dev-12-8 cuda-driver-dev-12-8 libcurand-dev-12-8 cuda-cuobjdump-12-8
+          echo /usr/local/cuda-12.8/bin >> "$GITHUB_PATH"
+          echo CUDA_PATH=/usr/local/cuda-12.8 >> "$GITHUB_ENV"
+      # vcpkg builds OpenCV, Boost and CGAL from source (most of the job). Keep its binary cache even when a later
+      # step fails, so a retry only recompiles OpenMVS.
+      - name: Restore the vcpkg binary cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/vcpkg/archives
+          key: vcpkg-${{ matrix.variant }}-ef7dbf94-${{ github.run_id }}
+          restore-keys: vcpkg-${{ matrix.variant }}-ef7dbf94-
+      - name: Compile and package tools
+        env:
+          VCPKG_MAX_CONCURRENCY: '2'
+        run: bash pipeline/scripts/build_openmvs.sh "${{ matrix.variant }}" "$PWD/upstream" "$PWD/vcpkg" "$RUNNER_TEMP/mvs-build" "$PWD/artifacts"
+      - name: Save the vcpkg binary cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/vcpkg/archives
+          key: vcpkg-${{ matrix.variant }}-ef7dbf94-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmvs-linux-x86_64-${{ matrix.variant }}
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 14

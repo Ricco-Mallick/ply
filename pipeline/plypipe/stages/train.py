@@ -240,6 +240,18 @@ def run_stage(ctx: Ctx) -> dict:
         if (ctx.out / "scan" / "init.npz").is_file():
             cmd += ["--init-points", str(ctx.out / "scan" / "init.npz")]
         ctx.log.emit("train", "progress", "depth loss on the laser scan, training starts from its points")
+    if ctx.opt("plane_seed") and "--init-points" not in cmd:
+        try:
+            from plypipe import planeseed
+            seed_file = ctx.out / "planeseed" / "init.npz"
+            seed_file.parent.mkdir(exist_ok=True)
+            rep = planeseed.build(ctx.data_dir / "sparse" / "0", ctx.data_dir / "images", seed_file)
+            (seed_file.parent / "planeseed.json").write_text(json.dumps(rep))
+            if rep.get("seen"):
+                cmd += ["--init-points", str(seed_file)]
+            ctx.log.emit("train", "progress", f"plane seeds: {rep.get('seen', 0)} on {len(rep.get('walls', []))} wall(s) and the ceiling")
+        except Exception as e:  # noqa: BLE001: training goes on from the solve's points
+            ctx.log.emit("train", "warn", f"plane seeding skipped: {str(e)[:160]}")
     oom_retry = None
     # restore points (plypipe.restore): autosave, save-and-exit on a signal, and pick up at the saved step when the
     # same settings run again (a closed window, Ctrl+C, a cloud container that was stopped)

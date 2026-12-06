@@ -278,6 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     if os.environ.get("PLY_VISIBLE_ADAM", "1") == "1" and hasattr(cfg, "visible_adam"):
         cfg.visible_adam = True
         summary["visibleAdam"] = True
+        fix_selective_adam(st)
     if a.loader_workers is not None:
         summary["loaderWorkers"] = limit_loader_workers(st, a.loader_workers)
     cfg.adjust_steps(cfg.steps_scaler)
@@ -339,6 +340,22 @@ def limit_loader_workers(st, workers: int) -> int:
     if mod is not None:
         mod.utils.data.DataLoader = Loader
     return n
+
+
+def fix_selective_adam(st) -> bool:
+    """gsplat main (the Modal image's pin, 512d366b) builds every optimizer with fused=..., which its own SelectiveAdam
+    does not accept: visible Adam crashed at the first step there (R3 bench, 6 Dec 2026), while gsplat 1.5.3 (Kaggle)
+    never passes it. Swap in a subclass that drops the argument; simple_trainer looks the name up when it builds."""
+    import inspect
+    sa = getattr(st, "SelectiveAdam", None)
+    if sa is None or "fused" in inspect.signature(sa.__init__).parameters:
+        return False
+
+    class SelectiveAdamNoFused(sa):
+        def __init__(self, *args, fused=None, **kw):  # noqa: ARG002
+            super().__init__(*args, **kw)
+    st.SelectiveAdam = SelectiveAdamNoFused
+    return True
 
 
 def install_init(st, path: str, cap: int) -> dict:
