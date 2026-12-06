@@ -15,6 +15,7 @@ Build and runtime
 - React 19 / React DOM — MIT — https://github.com/facebook/react
 - Vite, TypeScript, Tailwind CSS — MIT / Apache-2.0
 - marked — MIT; qrcode — MIT
+- js-aruco2 2.0.0 (printed anchor markers, vendored in app/src/shared/vendor/aruco.js) — MIT — https://github.com/damianofalcioni/js-aruco2; its 4x4 dictionary is OpenCV's (Apache-2.0)
 
 Editor
 ------

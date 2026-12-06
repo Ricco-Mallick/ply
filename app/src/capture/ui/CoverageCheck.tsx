@@ -7,6 +7,8 @@ import { Glass } from '../../shared/Glass';
 import { DEFAULT_SETTINGS, backendReady, serverName, getHealth, getJob, getPreview, sceneUrl, setTeamKey, teamKey, upload, type Health, type Job, type Preview } from '../lib/backend';
 import type { Capture } from '../lib/store';
 import { CloudView } from './CloudView';
+import { CoverageArView } from './CoverageAr';
+import { arSupported } from '../lib/ar';
 import { stageLabel, stagePct } from './Status';
 import { fmtTime } from './viz';
 
@@ -29,6 +31,8 @@ export function CoverageCheck({ capture, onPreview, onReplace }: { capture: Capt
   const [up, setUp] = useState(0); const [job, setJob] = useState<Job | null>(null); const [health, setHealth] = useState<Health | null>(null);
   const [prev, setPrev] = useState<Preview | null>(null); const [err, setErr] = useState<string | null>(null); const [key, setKey] = useState(teamKey());
   const ac = useRef<AbortController | null>(null);
+  const [arOk, setArOk] = useState(false); const [showAr, setShowAr] = useState(false);
+  useEffect(() => { arSupported().then(setArOk); }, []);
   const stale = !!capture.preview && capture.preview.clips.join() !== capture.clips.map(k => `${k.id}:${(k.exclude ?? []).length}`).join();
 
   const run = async () => {
@@ -63,6 +67,7 @@ export function CoverageCheck({ capture, onPreview, onReplace }: { capture: Capt
   const spans = prev ? lostSpans(capture, prev) : [];
 
   if (!backendReady) return null;
+  if (showAr && prev) return <CoverageArView preview={prev} onClose={() => setShowAr(false)} />;
   return (
     <Glass className="covcheck" opts={{ radius: 20, shader: false }}>
       <div className="cc-h"><h2 className="wide">Coverage in 3D</h2>{phase === 'ready' && <span className="mono dim">{prev!.registered}/{prev!.total} frames placed · {prev!.views.length.toLocaleString()} points</span>}</div>
@@ -90,6 +95,7 @@ export function CoverageCheck({ capture, onPreview, onReplace }: { capture: Capt
           <h3 className="wide">Walls to film again</h3>
           <img src={`${sceneUrl(capture.preview!.jobId)}${prev.coverage.image}`} alt="Top view of the capture: walls filmed head-on in green, thin in amber, never in red, with numbered arrows from where to stand to each gap" />
           <p className="cc-p mono dim">Top view · green: filmed head-on · amber: 1–2 frames · red: never · blue: your walk</p>
+          {arOk && <button className="btn ghost" onClick={() => setShowAr(true)}>{prev.anchors?.length ? 'See them in AR' : 'AR view (needs the printed sheet)'}</button>}
           {prev.coverage.gaps?.length
             ? <ul className="cc-spans">{prev.coverage.gaps.map((g, i) => <li key={i}><span><b>{i + 1}</b> · {g.lengthM.toFixed(1)} m of wall {g.openEdgeShare > .5 ? 'never reached' : 'never faced'}: stand at arrow {i + 1}, face it, pan slowly side to side</span></li>)}</ul>
             : <p className="cc-p">Every wall was filmed head-on{prev.coverage.wallSeenShare != null ? ` (${Math.round(prev.coverage.wallSeenShare * 100)} %)` : ''}.</p>}

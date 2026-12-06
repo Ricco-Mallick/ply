@@ -1,13 +1,16 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
 /* Real AR on Android Chrome (WebXR immersive-ar, 'local-floor', hit-test, DOM overlay).
 
-   Navigation: the phone and the twin are lined up with two taps on the floor at two known places (both spaces are in
+   Navigation: when the twin has a printed anchor sheet in it (plypipe.marker), pointing the camera at the sheet lines
+   the phone up with the twin (shared/anchorLock.ts); otherwise the phone and the twin are lined up with two taps on the floor at two known places (both spaces are in
    metres with the floor level, so two points fix rotation and position; the scale is checked, not assumed). Then the
    route from where the phone is to the chosen place is drawn as chevrons on the real floor, re-planned as you walk.
    Dollhouse: tap a surface and the twin stands on it at about 40 cm across, ceiling cut away; drag to turn it. */
 import * as THREE from 'three';
 import { SparkRenderer, SplatEdit, SplatEditRgbaBlendMode, SplatEditSdf, SplatEditSdfType, SplatMesh } from '@sparkjsdev/spark';
 import type { Navigator } from '../lab/places';
+import { AnchorLock, type Anchor } from '../shared/anchorLock';
+import { fitFromMatrix } from '../shared/markerPose';
 
 export async function arSupported() { try { return !!(await (navigator as any).xr?.isSessionSupported('immersive-ar')); } catch { return false; } }
 
@@ -33,7 +36,8 @@ abstract class ArBase {
   on(f: () => void) { this.listeners.add(f); return () => { this.listeners.delete(f); }; }
   emit() { this.listeners.forEach(f => f()); }
   async start(overlay: HTMLElement) {
-    this.session = await (navigator as any).xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor', 'hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: overlay } });
+    this.session = await (navigator as any).xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor', 'hit-test'],
+      optionalFeatures: ['dom-overlay', ...(this.wantsCamera() ? ['camera-access'] : [])], domOverlay: { root: overlay } });
     this.renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true }); this.renderer.xr.enabled = true; this.renderer.xr.setReferenceSpaceType('local-floor');
     await this.renderer.xr.setSession(this.session);
     const viewer = await this.session.requestReferenceSpace('viewer'); this.hitSource = await this.session.requestHitTestSource({ space: viewer });
@@ -44,24 +48,26 @@ abstract class ArBase {
       const hits = frame.getHitTestResults(this.hitSource); this.hit = null;
       if (hits.length) { const m = hits[0].getPose(ref)?.transform.matrix; if (m) { this.hit = new THREE.Vector3(m[12], m[13], m[14]); this.reticle.position.copy(this.hit); } }
       this.reticle.visible = !!this.hit && this.wantsReticle();
-      const pose = frame.getViewerPose(ref); if (pose) this.tick(t / 1000, pose.transform.position);
+      const pose = frame.getViewerPose(ref); if (pose) { this.onView(pose.views[0], !pose.emulatedPosition); this.tick(t / 1000, pose.transform.position); }
       this.renderer.render(this.scene, this.cam);
     });
   }
   stop() { try { this.session?.end(); } catch { /* already ended */ } }
-  protected setup() {} protected ended() {}
+  protected setup() {} protected ended() {} protected wantsCamera() { return false; } protected onView(_view: any, _tracked: boolean) {}
   protected abstract tick(t: number, p: DOMPointReadOnly): void; protected abstract wantsReticle(): boolean;
 }
 
 export interface NavPlace { id: string; name: string; x: number; z: number }
+export { fitFromMatrix } from '../shared/markerPose';
 export class ArNavigator extends ArBase {
   step: 'align1' | 'align2' | 'pick' | 'go' = 'align1'; anchors: NavPlace[]; tapsAr: V2[] = []; fit: ReturnType<typeof fitTwoPoints> | null = null;
-  dest: NavPlace | null = null; left = 0; next = ''; floorY = 0; warning = '';
+  dest: NavPlace | null = null; left = 0; next = ''; floorY = 0; warning = ''; lock: AnchorLock | null; lockedBy: 'marker' | 'taps' | null = null;
   private chev: THREE.InstancedMesh; private beacon: THREE.Mesh; private path: V2[] | null = null; private lastPlan: V2 = [1e9, 1e9];
-  constructor(public places: NavPlace[], public nav: Navigator) {
+  constructor(public places: NavPlace[], public nav: Navigator, markers: Anchor[] = []) {
     super();
+    this.lock = markers.length ? new AnchorLock(markers) : null;
     // align on the two pinned places furthest apart (a long baseline makes the fit accurate)
-    let best: [NavPlace, NavPlace] = [places[0], places[1]], bd = -1;
+    let best: [NavPlace, NavPlace] = [places[0], places[1] ?? places[0]], bd = -1;
     for (const a of places) for (const b of places) { const d = Math.hypot(a.x - b.x, a.z - b.z); if (d > bd) { bd = d; best = [a, b]; } }
     this.anchors = best;
     const shape = new THREE.Shape(); shape.moveTo(-.18, -.07); shape.lineTo(0, .11); shape.lineTo(.18, -.07); shape.lineTo(.18, -.16); shape.lineTo(0, .02); shape.lineTo(-.18, -.16); shape.closePath();
@@ -71,6 +77,16 @@ export class ArNavigator extends ArBase {
     this.beacon.visible = false; this.scene.add(this.beacon);
   }
   protected wantsReticle() { return this.step === 'align1' || this.step === 'align2'; }
+  protected wantsCamera() { return !!this.lock; }
+  protected onView(view: any, tracked: boolean) {
+    if (!this.lock || !tracked || !(this.step === 'align1' || this.step === 'align2')) return;
+    if (!this.lock.update(this.renderer, view)) return;
+    if (this.lock.xrFromTwin) {
+      this.fit = fitFromMatrix(this.lock.xrFromTwin); this.floorY = this.lock.xrFromTwin[13]; this.lockedBy = 'marker';
+      this.warning = ''; this.tapsAr = []; this.step = 'pick';
+    }
+    this.emit();
+  }
   /** The user tapped "here": record the floor point for the current alignment step. */
   tap() {
     if (!this.hit || !(this.step === 'align1' || this.step === 'align2')) return;
@@ -78,9 +94,9 @@ export class ArNavigator extends ArBase {
     if (this.step === 'align1') { this.step = 'align2'; this.emit(); return; }
     const [a, b] = this.anchors; this.fit = fitTwoPoints(this.tapsAr[0], this.tapsAr[1], [a.x, a.z], [b.x, b.z]);
     this.warning = Math.abs(this.fit.scale - 1) > .15 ? `The two taps were ${Math.round(Math.abs(1 - this.fit.scale) * 100)}% off the twin's distance: aim at the floor right in front of each place, then realign if arrows drift.` : '';
-    this.step = 'pick'; this.emit();
+    this.lockedBy = 'taps'; this.step = 'pick'; this.emit();
   }
-  realign() { this.tapsAr = []; this.fit = null; this.step = 'align1'; this.chev.count = 0; this.beacon.visible = false; this.emit(); }
+  realign() { this.tapsAr = []; this.fit = null; this.lock?.reset(); this.lockedBy = null; this.step = 'align1'; this.chev.count = 0; this.beacon.visible = false; this.emit(); }
   go(p: NavPlace) { this.dest = p; this.step = 'go'; this.lastPlan = [1e9, 1e9]; this.emit(); }
   protected tick(t: number, pos: DOMPointReadOnly) {
     if (this.step !== 'go' || !this.fit || !this.dest) return;

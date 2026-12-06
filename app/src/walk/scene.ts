@@ -27,6 +27,8 @@ export interface SceneManifest {
   stairs?: { from: number; to: number; path: [number, number, number][] }[];
   /** photos training never saw, with their exact cameras (pipeline heldout.py): the photo-vs-twin check */
   heldOut?: HeldOut[];
+  /** printed anchor markers (plypipe.marker), for AR navigation to lock onto */
+  anchors?: import('../shared/anchorLock').Anchor[];
   /** a note shown with this twin on the loading screen and, until dismissed, in the corner while walking */
   notice?: { title?: string; text: string };
   /** cinematic tour keyframes (pipeline tour.py) */
@@ -137,6 +139,10 @@ async function normalise(raw: any, base: URL): Promise<SceneManifest> {
   // a note shown with the twin: plain text only (rendered as text, never as HTML), bounded in length
   if (raw.notice && typeof raw.notice.text === 'string' && raw.notice.text.trim()) {
     m.notice = { text: raw.notice.text.slice(0, 600), title: typeof raw.notice.title === 'string' ? raw.notice.title.slice(0, 80) : undefined };
+  }
+  if (Array.isArray(raw.anchors)) {
+    const num = (a: unknown, n: number) => Array.isArray(a) && a.length === n && a.every(v => typeof v === 'number' && Number.isFinite(v));
+    m.anchors = raw.anchors.filter((a: any) => Number.isInteger(a?.id) && a.sizeM > 0 && num(a.position, 3) && num(a.quaternion, 4));
   }
   if (Array.isArray(raw.heldOut)) {
     const ok = (a: unknown, n: number) => Array.isArray(a) && a.length === n && a.every(v => typeof v === 'number' && Number.isFinite(v));
