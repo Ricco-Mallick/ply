@@ -40,7 +40,7 @@ import modal
 
 PIPE = Path(__file__).resolve().parents[1]
 for root in (PIPE, Path("/root/pipeline")):  # a checkout; the container's mounted copy. Appended: pipeline/modal must not shadow `modal`
-    if (root / "plypipe").is_dir():
+    if os.path.isdir(root / "plypipe"):  # not Path.is_dir: it raises where /root is unreadable (a dev laptop)
         sys.path.append(str(root))
 from plypipe import solvebench  # noqa: E402
 
@@ -83,7 +83,7 @@ def solve(src: str, tag: str, args: list[str]) -> dict:
 
 JOB = Path("/tmp/work/job")
 VOL = Path("/vol")
-CODE = next(r for r in (Path("/root/pipeline"), PIPE) if (r / "plypipe").is_dir())  # the container's mounted copy, or this checkout
+CODE = next(r for r in (Path("/root/pipeline"), PIPE) if os.path.isdir(r / "plypipe"))  # the container's mounted copy, or this checkout
 
 
 def _cpu_model() -> str:

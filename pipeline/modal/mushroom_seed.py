@@ -31,7 +31,7 @@ import modal
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 for root in (HERE.parent, Path("/root/pipeline")):  # a checkout; the container's mounted copy. Appended: pipeline/modal must not shadow `modal`
-    if (root / "plypipe").is_dir():
+    if os.path.isdir(root / "plypipe"):  # not Path.is_dir: it raises where /root is unreadable (a dev laptop)
         sys.path.append(str(root))
 from plypipe import mushroom, mushroom_fetch  # noqa: E402
 

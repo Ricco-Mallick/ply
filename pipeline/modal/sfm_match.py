@@ -30,7 +30,7 @@ import modal
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 for root in (HERE.parent, Path("/root/pipeline")):  # a checkout; the container's mounted copy. Appended: pipeline/modal must not shadow `modal`
-    if (root / "plypipe").is_dir():
+    if os.path.isdir(root / "plypipe"):  # not Path.is_dir: it raises where /root is unreadable (a dev laptop)
         sys.path.append(str(root))
 from ply_modal import image as worker_image  # noqa: E402
 from plypipe import evalrun, solvebench  # noqa: E402
@@ -41,7 +41,7 @@ app = modal.App("ply-sfm-match", image=image)
 vol = modal.Volume.from_name("ply-bench")
 VOL = Path("/vol")
 JOB = Path("/tmp/work/match")
-CODE = next(r for r in (Path("/root/pipeline"), HERE.parent) if (r / "plypipe").is_dir())
+CODE = next(r for r in (Path("/root/pipeline"), HERE.parent) if os.path.isdir(r / "plypipe"))
 SAVE_MIN = 5  # the database goes back to the Volume after the matching deadline
 
 
