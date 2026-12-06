@@ -317,3 +317,5 @@ a.btn { text-decoration: none; }
 .so-state { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--muted); font-size: 10px; pointer-events: none; }
 
 .lidar-path { display: grid; place-items: center; padding: 18px 0; }
+
+.cc-cov { display: grid; gap: 8px; margin-top: 6px; } .cc-cov h3 { margin: 6px 0 0; font-size: 15px; } .cc-cov img { width: 100%; max-height: 360px; object-fit: contain; border-radius: 12px; background: #8c8c8c; image-rendering: pixelated; }

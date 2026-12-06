@@ -203,6 +203,13 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--random-bkgd", action="store_true", help="random training backgrounds: no see-through splats")
     g.add_argument("--no-scale-mcmc", dest="scale_mcmc", action="store_false", default=True,
                    help="leave MCMC's position noise and scale regulariser at gsplat's values for a normalised world. By default they follow the median camera distance: training runs in metres, and unscaled noise is that distance squared too strong (a 5 m classroom block: 25x, which scattered and faded 99%% of the splats over a 15k-step run, 9.8 dB held-out)")
+    g.add_argument("--plane-seed", dest="plane_seed", action="store_true", default=None,
+                   help="start training with splats on the walls and ceiling found from the solve (plypipe.planeseed; R3 bench F2)")
+    g.add_argument("--fill-ceiling", dest="fill_ceiling", action="store_true", default=None,
+                   help="after export's floor fill, complete a filmed ceiling where the walls meet it (plypipe.wallfill; opt-in: "
+                        "it can cloud over ceiling the twin already rendered)")
+    g.add_argument("--fill-walls", dest="fill_walls", action="store_true", default=None,
+                   help="after export's floor fill, also fill gaps in walls and ceilings (plypipe.wallfill; R3 bench F1)")
     g.add_argument("--scale-mcmc", dest="scale_mcmc", action="store_true", help=argparse.SUPPRESS)  # the old opt-in, now the default
     g.add_argument("--antialiased", dest="antialiased", action="store_true", default=True,
                    help="antialias the splats while training (on by default; --no-antialias turns it off)")

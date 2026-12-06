@@ -459,6 +459,25 @@ def _sparse_grid(ctx: Ctx) -> tuple[np.ndarray, dict, np.ndarray, tuple[float, f
     return grid, meta, centers, (float(sp[0]), float(sp[2]))
 
 
+def _coverage(ctx: Ctx, grid: np.ndarray, meta: dict, model: colmap_txt.Model, floor_y: float, name: str) -> dict | None:
+    """The coverage map (plypipe.coverage): walls the camera never saw head-on, with where to stand to film them.
+    Written before training so a gap can be re-filmed on site. Best effort: a failure here never stops the job."""
+    try:
+        from plypipe import coverage
+        summary = coverage.run(grid, meta, model, ctx.out, floor_y, name)
+        if abs(floor_y) < 1e-6:
+            update_scene(ctx, {"coverage": {"image": f"{name}.png", "meta": f"{name}.json"}})
+        g = summary["gaps"]
+        ctx.log.emit("occupancy", "warn" if g else "progress",
+                     f"coverage: {len(g)} wall gap(s) to re-film" + (": " + "; ".join(
+                         f"{x['lengthM']} m, stand at ({x['standAt'][0]}, {x['standAt'][1]}) facing {x['faceYawDeg']} deg"
+                         for x in g[:4]) if g else f", {round(summary['wallSeenShare'] * 100)} % of wall seen head-on"))
+        return {"gaps": len(g), "wallSeenShare": summary["wallSeenShare"]}
+    except Exception as e:  # noqa: BLE001
+        ctx.log.emit("occupancy", "warn", f"coverage map skipped: {str(e)[:160]}")
+        return None
+
+
 def _write(ctx: Ctx, grid: np.ndarray, meta: dict) -> None:
     cv2.imwrite(str(ctx.out / "occupancy.png"), grid)
     (ctx.out / "occupancy.json").write_text(json.dumps(meta, indent=2))
@@ -496,7 +515,8 @@ def run_stage(ctx: Ctx) -> dict:
     lv = _levels(ctx, model, centers)
     if not lv:
         _write(ctx, grid, meta)
-        return {"width": meta["width"], "height": meta["height"], **meta["stats"], "walk": meta["walk"]}
+        cov = _coverage(ctx, grid, meta, model, 0.0, "coverage")
+        return {"width": meta["width"], "height": meta["height"], **meta["stats"], "walk": meta["walk"], "coverage": cov}
     # several storeys: one grid each, from that storey's points and the frames taken on it and on the stairs
     lab = np.array(lv["frameLevel"])
     cell = float(ctx.opt("cell", 0.1))
@@ -514,7 +534,8 @@ def run_stage(ctx: Ctx) -> dict:
         out_levels.append({"index": i, "name": f"Floor {i + 1}", "floorY": fy, "eyeY": L["eyeY"], "frames": L["frames"],
                            "occupancy": {"image": name, "meta": name.replace(".png", ".json")},
                            "spawn": [round(float(mine[0][0]), 3), fy, round(float(mine[0][2]), 3)]})
-        summary.append({"index": i, "floorY": fy, **m["stats"], "walk": m["walk"]})
+        cov = _coverage(ctx, g, m, model, fy, "coverage" if abs(fy) < 1e-6 else f"coverage_L{i}")
+        summary.append({"index": i, "floorY": fy, **m["stats"], "walk": m["walk"], "coverage": cov})
     base = next(L for L in out_levels if abs(L["floorY"]) < 1e-6)
     update_scene(ctx, {"occupancy": base["occupancy"], "levels": out_levels, "stairs": lv["stairs"]})
     ctx.log.emit("occupancy", "progress", f"{len(out_levels)} floors at y = {', '.join(str(L['floorY']) for L in out_levels)} m, "

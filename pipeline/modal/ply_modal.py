@@ -35,7 +35,7 @@ DEPLOY_LIMITS = {k: v for k, v in (("PLY_STAGE_LIMITS", STAGE_LIMITS), ("PLY_JOB
 EXPORT_PROBES = os.environ.get("PLY_EXPORT_PROBES", "1")
 WORKER_NAME = os.environ.get("PLY_WORKER_NAME", f"modal-{GPUS[0].lower()}")  # deploy-time: a second account needs its own row
 
-# CUDA extensions come prebuilt from CI (.github/workflows/wheels.yml, python 3.12, sm_89 for L4 / L40S). CI's
+# CUDA extensions come prebuilt from CI (.github/workflows/wheels.yml, python 3.12; the lock names the build, now sm80-89-90). CI's
 # artifacts expire after 30 days, so the copy that counts is on Hugging Face:
 #   modal run scripts/wheels.py::fetch   (fills pipeline/wheels from pipeline/wheels.lock.json, checksums verified)
 # Building them here took >90 min of Modal CPU (and $1.4 of credit); installing wheels takes a minute.
@@ -52,7 +52,12 @@ image = (
     .run_commands("python -m uv pip install --system torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128")
     .run_commands("git init -q /opt/gsplat && cd /opt/gsplat && git remote add origin https://github.com/nerfstudio-project/gsplat.git"
                   " && git fetch -q --depth 1 origin 512d366b67073d77ca099ede742683c165dfc23b && git checkout -q FETCH_HEAD")
-    .add_local_dir(WHEELS, "/opt/ply-wheels", copy=True)
+    # the wheels named by pipeline/wheels.lock.json, fetched from Hugging Face during the build (checksums verified),
+    # so the deploying machine needs neither the 167 MB of wheels nor an HF token
+    .add_local_file(PIPE / "wheels.lock.json", "/opt/wheels.lock.json", copy=True)
+    .add_local_file(Path(__file__).with_name("fetch_wheels.py"), "/opt/fetch_wheels.py", copy=True)
+    .run_commands("python -m uv pip install --system huggingface_hub && python /opt/fetch_wheels.py /opt/wheels.lock.json /opt/ply-wheels",
+                  secrets=[modal.Secret.from_name("ply-hf")])
     .run_commands("python -m uv pip install --system --no-deps /opt/ply-wheels/*.whl")
     .run_commands("grep -v -E '^(torch|torchvision)==|^nvidia-ncore|^pycolmap|fused-ssim|fused-bilagrid|^ppisp|nerfview|^#|^$' /opt/gsplat/examples/requirements.txt > /tmp/reqs.txt"
                   " && python -m uv pip install --system -r /tmp/reqs.txt 'git+https://github.com/nerfstudio-project/nerfview@4538024fe0d15fd1a0e4d760f3695fc44ca72787'"
@@ -74,8 +79,8 @@ image = (
     # the worker runs the pipeline as a subprocess of the image's python, which can't see Modal's injected client:
     # the CPU-solve hand-off (plypipe.handoff) needs it there to spawn `solve` and commit the Volume
     .run_commands(f"python -m uv pip install --system modal=={modal.__version__}")
-    .run_commands("python -m uv pip install --system 'scipy>=1.11'")  # plypipe.scan (route 8c): KD-tree ICP, depth filters
-    .env({"PLY_IMAGE_REV": "19"})  # bump to force the code layer to rebuild when Modal reuses a cached image
+    .run_commands("python -m uv pip install --system 'scipy>=1.11' 'plyfile>=1.0'")  # plypipe.scan (route 8c): KD-tree ICP, depth filters
+    .env({"PLY_IMAGE_REV": "20"})  # bump to force the code layer to rebuild when Modal reuses a cached image
     .add_local_dir(PIPE / "plypipe", "/root/pipeline/plypipe")
 )
 app = modal.App("ply", image=image)

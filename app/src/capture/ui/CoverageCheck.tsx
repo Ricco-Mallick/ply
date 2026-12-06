@@ -4,7 +4,7 @@
    each with "Replace this part". Clips stay uploaded, so processing afterwards starts straight away. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Glass } from '../../shared/Glass';
-import { DEFAULT_SETTINGS, backendReady, serverName, getHealth, getJob, getPreview, setTeamKey, teamKey, upload, type Health, type Job, type Preview } from '../lib/backend';
+import { DEFAULT_SETTINGS, backendReady, serverName, getHealth, getJob, getPreview, sceneUrl, setTeamKey, teamKey, upload, type Health, type Job, type Preview } from '../lib/backend';
 import type { Capture } from '../lib/store';
 import { CloudView } from './CloudView';
 import { stageLabel, stagePct } from './Status';
@@ -86,6 +86,14 @@ export function CoverageCheck({ capture, onPreview, onReplace }: { capture: Capt
             <div className="cc-strip">{fr.map(f => <i key={f.frame} className={f.registered ? 'ok' : 'lost'} style={{ left: `${f.t! / d * 100}%` }} />)}{(k.exclude ?? []).map(([a, b], i) => <b key={i} style={{ left: `${a / d * 100}%`, width: `${(b - a) / d * 100}%` }} />)}</div></div>; })}
         {spans.length ? <ul className="cc-spans">{spans.map((s, i) => { const k = capture.clips.find(x => x.id === s.clipId)!; return <li key={i}><span><b>{fmtTime(s.from)}–{fmtTime(s.to)}</b> of {k.name.replace(/\.\w+$/, '')} lost track</span><button className="btn ghost" onClick={() => onReplace(s)}>Replace this part</button></li>; })}</ul>
           : <p className="cc-p">Every part of every clip was placed. Good to process.</p>}
+        {prev.coverage?.image && <div className="cc-cov">
+          <h3 className="wide">Walls to film again</h3>
+          <img src={`${sceneUrl(capture.preview!.jobId)}${prev.coverage.image}`} alt="Top view of the capture: walls filmed head-on in green, thin in amber, never in red, with numbered arrows from where to stand to each gap" />
+          <p className="cc-p mono dim">Top view · green: filmed head-on · amber: 1–2 frames · red: never · blue: your walk</p>
+          {prev.coverage.gaps?.length
+            ? <ul className="cc-spans">{prev.coverage.gaps.map((g, i) => <li key={i}><span><b>{i + 1}</b> · {g.lengthM.toFixed(1)} m of wall {g.openEdgeShare > .5 ? 'never reached' : 'never faced'}: stand at arrow {i + 1}, face it, pan slowly side to side</span></li>)}</ul>
+            : <p className="cc-p">Every wall was filmed head-on{prev.coverage.wallSeenShare != null ? ` (${Math.round(prev.coverage.wallSeenShare * 100)} %)` : ''}.</p>}
+        </div>}
         {stale && <p className="cc-p mono">Clips changed since this check.</p>}
         <button className="btn ghost" onClick={run}>{stale ? 'Check again' : 'Run again'}</button>
       </>}

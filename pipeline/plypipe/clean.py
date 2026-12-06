@@ -111,3 +111,119 @@ def clipped_fraction(path: Path, threshold: float = 0.985) -> float | None:
     rgb = np.clip(0.5 + c0 * np.stack([cols["f_dc_0"], cols["f_dc_1"], cols["f_dc_2"]], axis=1), 0, 1)
     lum = 0.2126 * rgb[:, 0] + 0.7152 * rgb[:, 1] + 0.0722 * rgb[:, 2]
     return round(float((lum >= threshold).mean()), 4)
+
+
+def carve_camera_path(src: Path, dest: Path, cams: np.ndarray, radius: float = 0.35, step: float = 0.05,
+                      surface: np.ndarray | None = None, share: float = 0.6) -> dict:
+    """Delete splats within `radius` of the path the camera travelled (R3 bench F4a). The camera was physically there,
+    so nothing solid can be: what sits there is a floater training put in front of a view (seen as haze when walking).
+    The path is the camera centres in solve order plus points every `step` along the segments between them; jumps longer
+    than 1.5 m (a cut, a lost track) are not filled in. Scene frame, metres.
+    With `surface` (the solve's points), each path point carves at most `share` of its distance to the nearest of them,
+    so a narrow corridor keeps its walls (a fixed 0.5 m ate 10% of a 1.2 m hallway's wall)."""
+    from scipy.spatial import cKDTree
+    header, cols = read_ply(src)
+    c = np.asarray(cams, np.float64)
+    pts = [c]
+    for a, b in zip(c[:-1], c[1:]):
+        d = float(np.linalg.norm(b - a))
+        if step < d < 1.5:
+            k = int(d / step)
+            pts.append(a[None, :] + (b - a)[None, :] * (np.arange(1, k)[:, None] / k))
+    path = np.concatenate(pts)
+    P = np.stack([cols["x"], cols["y"], cols["z"]], 1).astype(np.float64)
+    r_each = np.full(len(path), radius)
+    if surface is not None and len(surface) > 50:
+        r_each = np.minimum(radius, share * cKDTree(np.asarray(surface, np.float64)).query(path)[0])
+    dist, which = cKDTree(path).query(P, distance_upper_bound=radius)
+    hit = np.isfinite(dist)
+    near = np.zeros(len(P), bool)
+    near[hit] = dist[hit] < r_each[which[hit]]
+    keep = ~near
+    out_header = "\n".join(f"element vertex {int(keep.sum())}" if ln.startswith("element vertex") else ln for ln in header.splitlines()) + "\n"
+    with Path(dest).open("wb") as f:
+        f.write(out_header.encode("latin-1"))
+        np.stack([cols[p][keep] for p in cols], axis=1).astype(np.float32).tofile(f)
+    return {"removed": int(near.sum()), "kept": int(keep.sum()), "radiusM": radius, "pathPoints": int(len(path)),
+            "medianRadiusM": round(float(np.median(r_each)), 3)}
+
+
+def free_space_votes(model, voxel: float = 0.05, margin: float = 0.25, max_samples: int = 30_000_000, seed: int = 0):
+    """Voxels the cameras saw through (R3 bench F4b). Each solve point was seen by the frames in its track, so the line
+    from each of those cameras to the point was clear in that frame. Every line is sampled every voxel/2 up to
+    max(margin, 8 %) short of the point; a voxel crossed by lines from 2+ frames is free space. Voxels holding a solve
+    point (or next to one) never count. Returns (sorted int64 voxel keys, origin, voxel, grid dims)."""
+    from plypipe import geometry
+    ims = {im.image_id: im for im in model.images}
+    cent = {}
+    for iid, im in ims.items():
+        R = geometry.quat_to_mat(np.asarray(im.qvec, float))
+        cent[iid] = -R.T @ np.asarray(im.tvec, float)
+    starts, ends, who = [], [], []
+    for p, tail in zip(model.xyz, model.point_tails):
+        t = tail.split()
+        for k in range(4, len(t) - 1, 2):
+            c = cent.get(int(t[k]))
+            if c is not None:
+                starts.append(c), ends.append(p), who.append(int(t[k]))
+    if not starts:
+        return np.zeros(0, np.int64), np.zeros(3), voxel, np.ones(3, np.int64)
+    S, E, W = np.asarray(starts), np.asarray(ends), np.asarray(who)
+    d = np.linalg.norm(E - S, axis=1)
+    stop = d - np.maximum(margin, 0.08 * d)
+    ok = stop > voxel
+    S, E, W, d, stop = S[ok], E[ok], W[ok], d[ok], stop[ok]
+    step = voxel / 2
+    n_each = np.ceil(stop / step).astype(np.int64)
+    if n_each.sum() > max_samples:
+        keep = np.random.default_rng(seed).random(len(S)) < max_samples / n_each.sum()
+        S, E, W, d, stop, n_each = S[keep], E[keep], W[keep], d[keep], stop[keep], n_each[keep]
+    origin = np.minimum(S.min(0), model.xyz.min(0)) - 1.0
+    dims = np.ceil((np.maximum(S.max(0), model.xyz.max(0)) + 1.0 - origin) / voxel).astype(np.int64) + 1
+
+    def key(P):
+        g = np.floor((P - origin) / voxel).astype(np.int64)
+        return (g[:, 0] * dims[1] + g[:, 1]) * dims[2] + g[:, 2]
+
+    keys, frames = [], []
+    chunk = 200_000
+    for a in range(0, len(S), chunk):
+        s, u, n, w = S[a:a + chunk], (E[a:a + chunk] - S[a:a + chunk]) / d[a:a + chunk, None], n_each[a:a + chunk], W[a:a + chunk]
+        ray = np.repeat(np.arange(len(s)), n)
+        off = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+        P = s[ray] + u[ray] * (off * step)[:, None]
+        kk = key(P)
+        pair = np.unique(np.stack([kk, w[ray]], 1), axis=0)   # one vote per frame per voxel
+        keys.append(pair[:, 0]), frames.append(pair[:, 1])
+    kk = np.concatenate(keys)
+    pair = np.unique(np.stack([kk, np.concatenate(frames)], 1), axis=0)
+    vox, cnt = np.unique(pair[:, 0], return_counts=True)
+    free = vox[cnt >= 2]
+    # never free: voxels holding or touching a solve point
+    g = np.floor((model.xyz - origin) / voxel).astype(np.int64)
+    occ = []
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                h = g + [dx, dy, dz]
+                occ.append((h[:, 0] * dims[1] + h[:, 1]) * dims[2] + h[:, 2])
+    free = np.setdiff1d(free, np.unique(np.concatenate(occ)))
+    return free, origin, voxel, dims
+
+
+def carve_free_space(src: Path, dest: Path, model, voxel: float = 0.05, margin: float = 0.25) -> dict:
+    """Delete splats whose centre lies in free space the cameras saw through (free_space_votes): the haze in front of
+    walls that rendered depth shows. Scene frame, the same frame as `model`."""
+    free, origin, vox, dims = free_space_votes(model, voxel, margin)
+    header, cols = read_ply(src)
+    P = np.stack([cols["x"], cols["y"], cols["z"]], 1).astype(np.float64)
+    g = np.floor((P - origin) / vox).astype(np.int64)
+    inside = np.all((g >= 0) & (g < dims), axis=1)
+    k = (g[:, 0] * dims[1] + g[:, 1]) * dims[2] + g[:, 2]
+    hit = inside & np.isin(k, free)
+    keep = ~hit
+    out_header = "\n".join(f"element vertex {int(keep.sum())}" if ln.startswith("element vertex") else ln for ln in header.splitlines()) + "\n"
+    with Path(dest).open("wb") as f:
+        f.write(out_header.encode("latin-1"))
+        np.stack([cols[p][keep] for p in cols], axis=1).astype(np.float32).tofile(f)
+    return {"removed": int(hit.sum()), "kept": int(keep.sum()), "freeVoxels": int(len(free)), "voxelM": vox, "marginM": margin}
