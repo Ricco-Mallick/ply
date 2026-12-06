@@ -10,10 +10,13 @@ so a finished job can always be audited: what was decided, from what measurement
 
 | Measured | Sets | Rule |
 |---|---|---|
-| Clip duration and count (ffprobe) | kept frames per second | one frame per ~0.46 s of walking, scaled by how fast the operator actually moved, capped by a frame budget of `2 × seconds + 400` (700–3200 frames) |
+| Clip duration and count (ffprobe) | kept frames per second | one frame per ~0.46 s of walking, scaled by how fast the operator actually moved. **No frame budget**: a long walk keeps the same views per second as a short one. Blurry frames are still dropped (sharpest of each window) |
 | Motion samples from `capture.json` (flow %/s, turn °/s, 80th percentile) | the same rate | slow walk 0.7×, normal 1.0×, fast 1.6× |
 | Source pixels (long side) | working resolution | 45 % of the source, snapped to 16 px, kept within 1280–2048 |
-| Solved bounding box + shell ceiling | gaussian cap (MCMC) | ~4,200 gaussians per m² of wall + floor + ceiling surface, at most ~2,200 per solved view, 0.4M–4M |
+| Solved bounding box + shell ceiling | where training **starts** (MCMC) | ~4,200 gaussians per m² of wall + floor + ceiling surface, or ~2,400 per view-megapixel if smaller. A starting estimate, **not a ceiling** |
+| Held-out views after each round | the final splat count | growth rounds (`plypipe.growth`): 1.5× the splats from the best model while held-out dB rises ≥ 0.15 with LPIPS no worse, or soft patches drop ≥ 15 %. Otherwise stop and ship the best. The only bound is the GPU's memory, and the report says when a twin wanted more (`train.growth.needsBiggerGpu`) |
+| Per-tile error on held-out views + splats and cameras per floor cell | where the twin is uneven | soft patches (tiles 4 dB under their view, people masked) and density per 0.5 m cell. Under-dense where it was well filmed means grow; under-filmed means film that spot again (`train.density.underFilmedAt`) |
+| The machine (`plypipe.device`) | packed mode, loader workers, people-mask model | small cards get packed rasterisation and YOLO masks instead of SAM 3; frames are never reduced for a small card |
 | Views that registered | training steps | ~50 steps per view, 18k–55k, scaled by the preset |
 | The trained PLY itself | export thresholds | opacity and scale filters are probed against the model; a filter that would keep less than 85 % of what training fitted is loosened until it does |
 
@@ -88,8 +91,9 @@ Two of those checks exist because a stage used to skip itself silently:
 - Don't pass `--max-frames` to make a run faster. It silently lowers the kept rate (the classroom ran
   at 1.1 frames/s because of one) and no amount of training recovers the missing views. The stage now
   logs a warning when a cap lowers the rate.
-- Don't raise `--cap-max` for a single room. Past the plan's cap the extra gaussians compete for the
-  same views and turn into floaters.
+- Don't force `--cap-max` (it turns growth's starting point into a fixed number). Let the growth rounds find the count:
+  each round has to beat the last on views it never trained on, so floaters from too many splats get measured
+  and the round is dropped. `--no-growth` trains once at the start estimate, for A/B runs only.
 - Don't trust an export filter that was never measured. `PLY_EXPORT_PROBES=0` made a 4M model export
   as 1.35M with no check; probes are on by default.
 - Don't compare renders at different exposures and call it quality. Compare a fixed pose, or compare
@@ -97,3 +101,42 @@ Two of those checks exist because a stage used to skip itself silently:
 - Don't edit a finished splat by hand. Every hand edit so far produced a worse file than the pipeline
   did: colour changes that ignore the higher-order SH shift hue per view. If a post-process is needed,
   it goes in `plypipe/` with a test, so the next run benefits too.
+
+## Restore points and stopping
+
+Training autosaves a restore point every `PLY_AUTOSAVE_MIN` minutes (default 10) and saves on a stop
+(Ctrl+C, a closed window, SIGTERM from the cloud). Running the same job again continues at the exact
+step. The cloud worker uploads the restore point (`PLY_RESTORE_UPLOAD_MIN`, default 15). On a stop it
+requeues the job as paused, and the next worker continues it; a job paused more than 8 times fails
+instead of looping. Growth rounds have their own restore points and a `growth.json` record.
+
+## The camera solve keeps its progress
+
+The sfm stage is the long CPU part of a run, so a crash, a stage limit or a stop no longer starts it again
+from frame 0 (`plypipe/sfm_resume.py`):
+
+- **Features and matches** stay in `colmap/database.db` when the next run uses the same settings
+  (`colmap/signature.json`). An extraction or matching that stopped part-way carries on, because COLMAP skips
+  frames and pairs it already has.
+- **The incremental solve** saves its largest model to `colmap/progress/<tag>/` every `PLY_SFM_SNAPSHOT_S`
+  seconds (default 60). A stop signal saves at the next solved frame and exits 75. The next run reports
+  "carrying on the camera solve from its last save: N of M frames". A finished solve (global and
+  hierarchical included) is kept and not redone if a later step fails. `PLY_SFM_FRESH=1` forces a fresh solve.
+- **The worker** stops sfm with SIGTERM first, like training. After a crash during mapping it retries with
+  the incremental mapper on the same matches, and only switches to SIFT if the crash came earlier. It uploads
+  the stopped solve (frames + colmap, up to `PLY_SFM_CKPT_MAX_MB`, default 3000) so a requeued job carries on.
+
+## Refill: going back to the video where frames failed
+
+After the first solve, every run of unregistered frames inside a clip gets cut again from the video
+(`plypipe/refill.py`). Each run is cut between the solved frame before it and the solved frame after it,
+at 2x, 4x and then 8x the kept rate over three rounds. It goes through the frames stage's own size, rotation
+and tone-map filters, gets people masks, and is matched with its neighbours. The incremental mapper then
+extends the model that already exists. Frames that still fail are deleted. Frames that solve are named
+`<original>_<ms>.jpg`, which keeps name order equal to time order, and are added to `frames_index.json`.
+A clip that never joined the model is left alone: it needs overlap at capture time.
+
+Flags: `--no-refill`, `--refill-rounds` (3), `--refill-max-min` (30). `report.json → sfm.refill` records
+before/after/kept and each round. On the synthetic blurred-turn test, 25 of 30 frames solved first. Refill
+then added 22 sharp frames across the smeared stretch, all registered, with 0 path jumps and one camera.
+Refill needs the clips and ffmpeg on the machine, so a CPU solve box without the clips skips it with a warning.

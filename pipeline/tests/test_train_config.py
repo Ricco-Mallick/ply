@@ -303,8 +303,9 @@ def _stage_command(tmp_path, monkeypatch, **opts):
 
 def test_train_stage_command_line_is_unchanged_without_the_new_options(tmp_path, monkeypatch):
     cmd = _stage_command(tmp_path, monkeypatch)
+    # --restore: every run has restore points now (plypipe.restore), the folder next to the result
     assert [c for c in cmd if c.startswith("--")] == ["--examples", "--data", "--result", "--preset", "--iterations", "--cap-max",
-                                                      "--antialiased", "--holdout"]
+                                                      "--antialiased", "--holdout", "--restore"]
     assert _stage_command(tmp_path, monkeypatch, exposure_fold=None) == cmd
     cmd = _stage_command(tmp_path, monkeypatch, holdout_block=0, opacity_reg=None)
     assert "--holdout-block" not in cmd and "--opacity-reg" not in cmd and "--frames-index" not in cmd
@@ -511,7 +512,7 @@ def test_without_the_option_nothing_is_fitted_and_the_report_is_what_it_was(tmp_
     report, cmds, fits, job = _fold_job(tmp_path, monkeypatch, FIT, bilateral_grid=True, holdout=8)
     assert len(cmds) == 1 and fits == [] and "exposureFold" not in report and not (job / "train" / "folded.ply").exists()
     assert (job / "scene.ply").read_bytes() == (job / "train" / "ply" / "point_cloud_299.ply").read_bytes() and report["eval"]["psnr"] == 26.0
-    assert sorted(report) == ["appearance", "eval", "fromStep", "maxSteps", "plan", "ply", "sizeMB"]
+    assert sorted(report) == ["appearance", "density", "eval", "fromStep", "maxSteps", "plan", "ply", "sizeMB"]  # + the density check
 
 
 def test_exposure_fold_0_ships_the_folded_model_without_training_on(tmp_path, monkeypatch):
@@ -549,3 +550,27 @@ def test_steps_after_the_fold_that_fail_ship_the_folded_model_and_say_so(tmp_pat
     assert len(cmds) == 2 and (fold["folded"], fold["settled"]) == (True, False) and "CUDA out of memory" in fold["why"]
     assert fold["why"].startswith("the 200 steps after the fold failed") and report["eval"]["psnr"] == 26.0 and "trained" not in fold
     assert (job / "scene.ply").read_bytes() == (job / "train" / "folded.ply").read_bytes()
+
+
+def test_gsplat_153s_inline_depth_loss_is_rewritten_into_the_finite_one_once(tmp_path):
+    f = tmp_path / "simple_trainer.py"
+    f.write_text("import torch\nclass Runner:\n    def step(self, depths, depths_gt):\n" + train_launcher._INLINE_153 + "                return depthloss\n")
+    assert train_launcher._inline_depth_loss_to_function(str(f)) is True
+    src = f.read_text()
+    assert "depthloss = depth_l1_loss(depths, depths_gt, self.scene_scale)" in src and "1.0 / depths," not in src
+    assert train_launcher._inline_depth_loss_to_function(str(f)) is False  # a second launch leaves it alone
+    assert train_launcher._inline_depth_loss_to_function(str(tmp_path / "missing.py")) is False
+
+
+def test_the_pytorch_ssim_is_what_the_trainer_imports_when_fused_ssim_is_missing():
+    from plypipe import ssim_fallback
+    assert callable(ssim_fallback.fused_ssim)
+
+
+def test_mcmc_noise_follows_the_room_by_default():
+    """30 Nov 2026: unscaled MCMC noise scattered and faded the classroom block's splats (9.8 dB); scaling is the default."""
+    from plypipe import cli
+    p = cli.build_parser()
+    assert p.parse_args(["run", "x", "--out", "y"]).scale_mcmc is True
+    assert p.parse_args(["run", "x", "--out", "y", "--no-scale-mcmc"]).scale_mcmc is False
+    assert p.parse_args(["run", "x", "--out", "y", "--scale-mcmc"]).scale_mcmc is True  # the old opt-in still parses
