@@ -238,11 +238,22 @@ def build_parser() -> argparse.ArgumentParser:
                    help="export: keep the layout measured from the camera solve's sparse points (the default)")
     g.add_argument("--mesh", choices=["colmap", "tsdf"], default="colmap",
                    help="colmap (default): the mesh stage's COLMAP patch-match stereo and Poisson, mesh.ply. tsdf: export fuses the depth of its dense "
-                        "pass into mesh.glb (about 300k triangles, vertex colours) and collision.glb (about 20k); needs a GPU and the dense pass")
+                        "pass into mesh.glb (about 300k triangles, vertex colours) and collision.glb (about 20k); needs a GPU and the dense pass. "
+                        "For post-publication review of a textured mesh, use the openmvs subcommand.")
     g.add_argument("--no-clean", action="store_true",
                    help="export without the cleanup filters (near-invisible Gaussians, oversized blobs); the lidar subcommand has its own")
     g.add_argument("--mesh-keep-raw", action="store_true",
                    help="--mesh tsdf: also save the extraction before anything is dropped or simplified, as mesh_raw.npz (hundreds of MB)")
+    m = sub.add_parser("openmvs", help="build a textured mesh from a finished, aligned job for separate review")
+    m.add_argument("job", type=Path, help="job with data/sparse/0 and undistorted photos")
+    m.add_argument("--out", type=Path, required=True, help="new directory for the mesh candidate and report")
+    m.add_argument("--bin-dir", type=Path, help="directory containing the OpenMVS executables (default: PATH)")
+    m.add_argument("--surface", type=Path, help="texture an existing PLY mesh in the same aligned metre frame")
+    m.add_argument("--refine", action="store_true", help="run the optional OpenMVS mesh refinement before texturing")
+    m.add_argument("--resolution-level", type=int, choices=range(5), default=1, help="image pyramid level (0 is full resolution)")
+    m.add_argument("--min-resolution", type=int, default=640, help="minimum long edge in pixels for the image pyramid")
+    m.add_argument("--max-threads", type=int, default=0, help="OpenMVS thread limit (0 uses all available cores)")
+    m.add_argument("--max-components", type=int, default=200, help="maximum connected pieces accepted for texture export")
     _add_rescale(sub)
     _add_priors(sub, r)
     lp = sub.add_parser("lidar", help="a laser scan (points .npz from scripts/lidar/inspect_e57.py, or a coloured .ply) as a twin: no training")
@@ -278,6 +289,9 @@ def _priors_main(a) -> int:  # noqa: ANN001
 
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
+    if a.cmd == "openmvs":
+        from plypipe import openmvs
+        return openmvs.main(a)
     if os.environ.get("PLY_PDEATHSIG") == "1":  # started by a worker: if the worker dies, stop (training saves first)
         try:
             import ctypes
