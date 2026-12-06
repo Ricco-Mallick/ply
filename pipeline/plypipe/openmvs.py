@@ -136,11 +136,14 @@ def build(args) -> dict:
             reasons.append(f"More than {args.max_components} connected components.")
         report = {"registeredPhotos": views, "masked": masked, "resolutionLevel": args.resolution_level, "minResolution": args.min_resolution,
                   "source": "supplied-surface" if args.surface else "photographs", "refined": args.refine,
+                  "seamLeveling": getattr(args, "seam_leveling", "global"),
                   "topology": topology, "maxComponents": args.max_components, "reasons": reasons,
                   "status": "rejected" if reasons else "candidate"}
         if not reasons:
+            seam = {"global": [], "local": ["--global-seam-leveling", 0],
+                    "off": ["--global-seam-leveling", 0, "--local-seam-leveling", 0]}[getattr(args, "seam_leveling", "global")]
             run("TextureMesh", "-i", project, "-m", surface, "-o", "textured.mvs",
-                "--export-type", "obj", *res_option, *mask_option)
+                "--export-type", "obj", *res_option, *mask_option, *seam)
             glb = result / "openmvs.glb"
             report["texturedPrimitives"] = pack_texture(scratch / "textured.obj", glb)
             report["file"] = glb.name

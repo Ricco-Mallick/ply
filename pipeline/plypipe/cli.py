@@ -265,6 +265,8 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--min-resolution", type=int, default=640, help="minimum long edge in pixels for the image pyramid")
     m.add_argument("--max-threads", type=int, default=0, help="OpenMVS thread limit (0 uses all available cores)")
     m.add_argument("--max-components", type=int, default=200, help="maximum connected pieces accepted for texture export")
+    m.add_argument("--seam-leveling", choices=["global", "local", "off"], default="off",
+                   help="colour matching across texture seams; both OpenMVS passes blacked out most charts on our CPU build, so off by default")
     _add_rescale(sub)
     _add_marker_sheet(sub)
     _add_priors(sub, r)
