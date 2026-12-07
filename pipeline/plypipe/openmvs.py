@@ -96,6 +96,10 @@ def build(args) -> dict:
         raise ValueError(f"Output exists: {out}. Choose a new directory for this attempt.")
     if args.max_threads < 0 or args.max_components < 1 or args.min_resolution < 1:
         raise ValueError("max-threads must be nonnegative; max-components and min-resolution must be positive.")
+    web_faces = getattr(args, "web_faces", 300_000)
+    web_atlas = getattr(args, "web_atlas", 4096)
+    if web_faces < 0 or web_atlas < 1:
+        raise ValueError("web-faces must be nonnegative and web-atlas must be positive.")
     surface = args.surface.resolve() if args.surface else None
     if surface and (not surface.is_file() or surface.suffix.lower() != ".ply"):
         raise ValueError("--surface needs a triangle PLY in the aligned job's metre coordinates.")
@@ -148,8 +152,13 @@ def build(args) -> dict:
             report["texturedPrimitives"] = pack_texture(scratch / "textured.obj", glb)
             report["file"] = glb.name
             report["bytes"] = glb.stat().st_size
+            if web_faces:
+                from plypipe import meshweb
+
+                web_glb = result / "openmvs-web.glb"
+                report["web"] = {"file": web_glb.name, **meshweb.make_web(glb, web_glb, web_faces, web_atlas)}
         (result / "openmvs-report.json").write_text(json.dumps(report, indent=2) + "\n")
-        # Move the complete pair together. Concurrent attempts cannot overwrite a finished directory.
+        # Move the complete result together. Concurrent attempts cannot overwrite a finished directory.
         result.rename(out)
     return report
 
