@@ -182,3 +182,14 @@ def test_no_fine_tune_where_the_phone_file_gives_nothing_up_or_it_is_turned_off(
     rep = export.run_stage(ctx)
     assert "liteFinetune" not in rep and rep["liteGaussians"] == rep["gaussiansOut"] and (tmp_path / "scene_lite.spz").stat().st_size > 1000
     assert not (tmp_path / "scene_lite.ply").exists()
+
+
+def test_live_count_skips_the_splats_binarisation_drove_to_zero(tmp_path):
+    import numpy as np
+    from plypipe.stages import export
+    names = ["x", "y", "z", "opacity"]
+    rows = np.array([[0, 0, 0, 5.0], [1, 0, 0, -9.0], [2, 0, 0, 0.0]], "<f4")  # sigmoid: ~0.99, ~0.0001, 0.5
+    head = "ply\nformat binary_little_endian 1.0\nelement vertex 3\n" + "".join(f"property float {n}\n" for n in names) + "end_header\n"
+    p = tmp_path / "m.ply"
+    p.write_bytes(head.encode() + rows.tobytes())
+    assert export.live_count(p) == 2 and export.ply_count(p) == 3

@@ -39,6 +39,8 @@ VOCAB_TREES = {
 }
 ORDERED_SOURCES = ("video", "videos", "ar")
 FAST_MAPPERS = ("hierarchical", "keyframes")  # opt-in; checked and re-solved incrementally like the global mapper
+WALK_SHARE = 0.6        # share of consecutive photos (name order) verified as pairs: above it a photo folder is a walk
+GATE_MIN_INLIERS = 100  # consecutive views sharing this many verified matches were taken from nearly the same place
 
 
 def vocab_tree(features: str, cache: Path | None = None) -> Path | None:
@@ -264,14 +266,132 @@ def drop_spikes(rec, ratio: float = 8.0, clip_of: dict[str, str] | None = None) 
     return dropped
 
 
-def choose_mapper(requested: str | None, source: str | None, n_images: int, incremental_min: int = 400) -> tuple[str, str]:
+def drop_excursions(rec, ratio: float = 8.0, max_run: int = 12, max_share: float = 0.05,
+                    clip_of: dict[str, str] | None = None) -> list[str]:
+    """Deregister a short stretch the solve sent off the walk and back, and the view either side; returns their names.
+
+    A DSLR walk: the photographer crossed the room for a few photos facing its far door, a twin of the
+    one behind them, then came back to the same spot. Those four share nothing real with the walk, only the twin door
+    (every match tying them to it is off by 150-500 px against the dataset's poses), and the solve hung them on it
+    2-5 m from where they were taken, turned 180 degrees. The first of the four landed right next to the photo before
+    it, so the path shows only the rest: out 34-41 median steps, and back to 3 steps from where the walk left.
+    drop_spikes drops one view out and back; this drops up to `max_run` in a row, plus the view either side, because
+    the view the walk leaves from can belong to the stretch, snapped onto the walk by the same twin.
+
+    The walk has to come back within `ratio / 2` median steps of where it left, so a walk that breaks and goes on
+    elsewhere is left alone (a jump to report), and so is a stretch longer than `max_run` (_map's gate stops a walk
+    glued together wrongly). Drops past `max_share` of the views mean a broken solve, not a few stray views: nothing
+    is dropped and the jumps are reported."""
+    import numpy as np
+    posed, centres, steps, clip = _path_steps(rec, clip_of)
+    if len(steps) < 4:
+        return []
+    med = float(np.median([v for _, v in steps])) or 1e-12
+    clusters: list[list[int]] = []
+    for i, v in steps:  # step i: posed[i] -> posed[i + 1]
+        if v > ratio * med:
+            if clusters and i - clusters[-1][-1] <= max_run:
+                clusters[-1].append(i)
+            else:
+                clusters.append([i])
+    n, drop = len(posed), set()
+    for cl in clusters:
+        best = None
+        # the stretch posed[a..b] leaves the walk after posed[a - 1] and comes back at posed[b + 1]: every jump of the
+        # cluster lies in between
+        for a in range(cl[0] + 1, max(0, cl[0] + 1 - max_run), -1):
+            for b in range(max(a, cl[-1]), min(n - 1, a + max_run)):
+                if len({clip(posed[k]) for k in range(a - 1, b + 2)}) > 1:
+                    continue
+                back = float(np.linalg.norm(centres[b + 1] - centres[a - 1]))
+                out = max(float(np.linalg.norm(centres[k] - centres[a - 1])) for k in range(a, b + 1))
+                if back <= ratio / 2 * med and back < 0.25 * out and (best is None or b - a < best[1] - best[0]):
+                    best = (a, b)
+        if best:
+            drop.update(range(best[0] - 1, best[1] + 2))
+    if not drop or len(drop) > max_share * n:
+        return []
+    names = [posed[k].name for k in sorted(drop)]
+    for k in sorted(drop):
+        rec.deregister_frame(posed[k].frame_id)
+    return names
+
+
+def _dir_bytes(d: Path) -> int:
+    """Bytes of the files under d (symlinked files are not counted: deleting d does not free them)."""
+    return sum(f.lstat().st_size for f in d.rglob("*") if f.is_file() and not f.is_symlink()) if d.is_dir() else 0
+
+
+def undistort_bytes(images: Path, sparse0: Path) -> int:
+    """Disk the undistortion writes: the views again, at a higher JPEG quality (a DSLR walk's frames came
+    out as 989 MB), and the model twice more, binary and text (310 MB binary: 297 MB + about 400 MB)."""
+    return int(2.2 * _dir_bytes(images) + 2.6 * _dir_bytes(sparse0))
+
+
+def check_text_model(d: Path, rec) -> None:
+    """COLMAP's text writer does not report a full disk: on a DSLR run it left points3D.txt empty and
+    images.txt cut off without an error, the stage was marked done, and align would have read a model with no points.
+    Count what reached the disk."""
+    def count(name: str) -> int:
+        n, last = 0, b"\n"
+        with (d / name).open("rb") as f:
+            for ln in f:
+                last = ln
+                n += ln[:1] != b"#"
+        return n if last.endswith(b"\n") else -1  # a last line without its newline was cut off
+
+    points, views = count("points3D.txt"), count("images.txt")
+    if points != rec.num_points3D() or views < 2 * rec.num_reg_images():
+        raise RuntimeError(f"the text model in {d} was not written whole ({max(points, 0)} of {rec.num_points3D()} "
+                           f"points, {max(views, 0) // 2} of {rec.num_reg_images()} views): is the disk full? "
+                           f"{shutil.disk_usage(d).free / 1e9:.2f} GB free")
+
+
+def photo_walk_share(pycolmap, db: Path, min_inliers: int = 30) -> float:
+    """Share of consecutive photos (name order) that matching verified as a pair: near 1 for photos shot on a walk
+    (a camera numbers its files in shooting order), near 0 for a shuffled set. Such a folder is paired and solved like
+    a video. Paired by look-alikes (50 retrieved per photo), a DSLR walk of a room of identical tables
+    broke both mappers: the global one collapsed it (cameras 1.8 m off, reprojection still 0.72 px), the incremental
+    one glued millimetre-accurate stretches together at metre offsets (sub-pixel error). A smaller subset had passed."""
+    d = pycolmap.Database.open(str(db))
+    try:
+        ims = sorted(d.read_all_images(), key=lambda im: im.name)
+        ok = 0
+        for a, b in zip(ims, ims[1:]):
+            if d.exists_two_view_geometry(a.image_id, b.image_id) and \
+                    d.read_two_view_geometry(a.image_id, b.image_id).inlier_matches.shape[0] >= min_inliers:
+                ok += 1
+        return ok / max(1, len(ims) - 1)
+    finally:
+        d.close()
+
+
+def choose_mapper(requested: str | None, source: str | None, n_images: int, incremental_min: int = 400,
+                  walk: bool = False) -> tuple[str, str]:
     """The mapper to run first and why. An explicit choice always wins. Without one, a long ordered walk skips the
-    global mapper: it was rejected on all five chapel solves (21 to 83 path jumps), 32 minutes before the fallback."""
+    global mapper: it was rejected on all five chapel solves (21 to 83 path jumps), 32 minutes before the fallback,
+    and collapsed a long DSLR walk. `walk`: a photo folder shot on a walk (photo_walk_share)."""
     if requested:
         return requested, "requested"
-    if source in ORDERED_SOURCES and n_images >= incremental_min:
-        return "incremental", f"{source} of {n_images} frames, at least {incremental_min}"
+    if (source in ORDERED_SOURCES or walk) and n_images >= incremental_min:
+        what = "a photo walk" if walk and source not in ORDERED_SOURCES else source
+        return "incremental", f"{what} of {n_images} frames, at least {incremental_min}"
     return "global", "default"
+
+
+def contradicted_jumps(rec, linked, ratio: float = 8.0, clip_of: dict[str, str] | None = None) -> list[tuple[str, str, float]]:
+    """Path jumps the matches rule out: consecutive views (name order, same clip) that share many verified matches, so
+    were taken from nearly the same place, yet sit more than `ratio` median steps apart in the model; returns
+    (view, next view, step in median steps). A real gap in a walk (the photographer moved on and the two views share
+    nothing) is not one. A broken DSLR solve had many, each one stretch glued on metres off (the photos
+    were centimetres apart), and training on it gave white haze; its real gaps were not matched pairs."""
+    import numpy as np
+    posed, _, steps, _ = _path_steps(rec, clip_of)
+    if len(steps) < 4:
+        return []
+    med = float(np.median([v for _, v in steps])) or 1e-12
+    return [(posed[i].name, posed[i + 1].name, round(d / med, 1)) for i, d in steps
+            if d > ratio * med and linked(posed[i].name, posed[i + 1].name)]
 
 
 def incremental_options(pycolmap, n_images: int, max_runtime_s: int | None = None):
@@ -703,10 +823,31 @@ def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n
             ctx.log.emit("sfm", "warn", f"retrieval tree for {feat} could not be fetched: matching without loop closure")
         return t
 
-    tree = tree_for(features)
+    # a photo folder too big to pair exhaustively is paired in shooting order first (file names): look-alike pairs
+    # (the retrieval tree's 50 per photo) join identical tables in different rows, and both mappers then glue whole
+    # stretches of a walk on in the wrong place. Only a folder that turns out not to be a walk gets them.
+    walk_first = unordered and want == "auto" and n_images > exhaustive_max
+
+    def pair(feat: str):
+        """-> (matcher, tree used for pairs or loops, walk share or None)."""
+        if not walk_first:
+            t = tree_for(feat)
+            return _match(pycolmap, db, feat, n_images, want, exhaustive_max, device, t, unordered,
+                          int(ctx.opt("loop_period", 10) or 10), int(ctx.opt("loop_images", 50) or 50)), t, None
+        _match(pycolmap, db, feat, n_images, "sequential", exhaustive_max, device, None)  # overlap 20 + quadratic, no loops
+        share = photo_walk_share(pycolmap, db)
+        if share >= WALK_SHARE:
+            ctx.log.emit("sfm", "progress", f"{share:.0%} of consecutive photos matched: a walk, paired in shooting order "
+                         "only (no look-alike pairs)")
+            return "sequential", None, share
+        ctx.log.emit("sfm", "progress", f"only {share:.0%} of consecutive photos matched: not a walk, adding look-alike pairs")
+        t = tree_for(feat)
+        if t is None:
+            return "sequential", None, share
+        return _match(pycolmap, db, feat, n_images, "vocabtree", exhaustive_max, device, t, unordered), t, share
+
     try:
-        matcher = _match(pycolmap, db, features, n_images, want, exhaustive_max, device, tree, unordered,
-                         int(ctx.opt("loop_period", 10) or 10), int(ctx.opt("loop_images", 50) or 50))
+        matcher, tree, share = pair(features)
     except Exception as e:
         if features != "aliked":
             raise
@@ -715,23 +856,33 @@ def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n
         features = "sift"
         (cdir / "features.txt").write_text(features)
         _extract(pycolmap, db, images, features, device, cam_params, ctx.opt("camera_model", "SIMPLE_RADIAL"), _masks(ctx))
-        tree = tree_for(features)
-        matcher = _match(pycolmap, db, features, n_images, want, exhaustive_max, device, tree, unordered,
-                         int(ctx.opt("loop_period", 10) or 10), int(ctx.opt("loop_images", 50) or 50))
+        matcher, tree, share = pair(features)
     loops = matcher == "sequential" and tree is not None
-    (cdir / "matching.json").write_text(json.dumps({"features": features, "matcher": matcher, "loopDetection": loops}))
+    (cdir / "matching.json").write_text(json.dumps({"features": features, "matcher": matcher, "loopDetection": loops,
+                                                    **({"walkShare": round(share, 3)} if share is not None else {})}))
     return features, matcher, loops
 
 
 def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, source: str | None, features: str,
          requested: str, matcher: str, loops, cam_params: str | None):
-    mapper, mapper_why = choose_mapper(ctx.opt("mapper"), source, n_images, int(ctx.opt("incremental_min", 400)))
-    ctx.log.emit("sfm", "progress", f"{mapper} mapping ({mapper_why})")
-    raw_out = cdir / "sparse_all"
     ordered = source in ORDERED_SOURCES
-    clips = clip_index(ctx.out) if ordered else None
     seconds: dict[str, float] = {}
     extra: dict = {}
+    walk = False
+    if source == "images":
+        try:
+            share = photo_walk_share(pycolmap, db)
+        except Exception as e:  # noqa: BLE001 - an unreadable database only skips the check
+            share = 0.0
+            ctx.log.emit("sfm", "warn", f"could not read the photo pairs ({type(e).__name__}): photos not checked as a walk")
+        extra["photoWalkShare"] = round(share, 3)
+        if share >= WALK_SHARE:
+            ordered = walk = True
+            ctx.log.emit("sfm", "progress", f"{share:.0%} of consecutive photos matched: solved and checked as a walk")
+    mapper, mapper_why = choose_mapper(ctx.opt("mapper"), source, n_images, int(ctx.opt("incremental_min", 400)), walk=walk)
+    ctx.log.emit("sfm", "progress", f"{mapper} mapping ({mapper_why})")
+    raw_out = cdir / "sparse_all"
+    clips = clip_index(ctx.out) if ordered else None
     t0 = time.time()
     if mapper == "incremental":
         # no time cap unless asked: there is no other model to fall back on, so a cut-off would only ship a partial one
@@ -756,7 +907,7 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
 
     def clean(rec) -> tuple[list[str], list[str], int]:
         unanchored = drop_unanchored(rec)
-        spikes = drop_spikes(rec, clip_of=clips) if ordered else []
+        spikes = (drop_spikes(rec, clip_of=clips) + drop_excursions(rec, clip_of=clips)) if ordered else []
         return unanchored, spikes, (trajectory_jumps(rec, clip_of=clips) if ordered else 0)
 
     dropped, spikes, jumps = clean(best) if best is not None else ([], [], 0)
@@ -764,8 +915,8 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
         ctx.log.emit("sfm", "warn", f"{len(dropped)} views had no anchor in the solve (too few points, or far from "
                      f"every other camera) and were dropped: {', '.join(dropped[:8])}{' …' if len(dropped) > 8 else ''}")
     if spikes:
-        ctx.log.emit("sfm", "warn", f"{len(spikes)} views sat far off the camera path between two neighbours "
-                     f"(mismatched poses) and were dropped: {', '.join(spikes[:8])}{' …' if len(spikes) > 8 else ''}")
+        ctx.log.emit("sfm", "warn", f"{len(spikes)} views sat off the camera path and back, or next to such a stretch "
+                     f"(mismatched poses), and were dropped: {', '.join(spikes[:8])}{' …' if len(spikes) > 8 else ''}")
     # the global mapper can fold a video walk into a model with an excellent reprojection error (glomap#145);
     # a camera path that jumps, or a solve that drops views, is re-solved incrementally and the better model kept
     fallback = None
@@ -799,6 +950,22 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
     if jumps:
         ctx.log.emit("sfm", "warn", f"camera path has {jumps} discontinuities between consecutive frames: the model "
                      "may be folded. Recapture (SOP: slower turns) if the twin shows doubled walls.")
+    contra = []
+    if ordered and jumps:
+        try:
+            contra = contradicted_jumps(best, linked_pairs(pycolmap, db, GATE_MIN_INLIERS), clip_of=clips)
+        except Exception as e:  # noqa: BLE001 - an unreadable database only skips the check
+            ctx.log.emit("sfm", "warn", f"could not check the path jumps against the matches ({type(e).__name__}: {e})")
+    if contra:
+        msg = (f"camera solve is inconsistent: {len(contra)} pairs of consecutive views share {GATE_MIN_INLIERS}+ verified "
+               "matches (taken from nearly the same place) but sit "
+               f"{min(c[2] for c in contra):.0f}-{max(c[2] for c in contra):.0f} median steps apart, so stretches of the "
+               f"walk are glued on in the wrong place: {', '.join(f'{a}->{b}' for a, b, _ in contra[:8])}"
+               f"{' …' if len(contra) > 8 else ''}")
+        if source == "images" and not ctx.opt("allow_broken_solve"):
+            # training on it only bakes the copies into haze (a broken DSLR run gave white haze)
+            raise RuntimeError(msg + ". Not training on it (--allow-broken-solve to override).")
+        ctx.log.emit("sfm", "warn", msg)
     sparse0 = cdir / "sparse" / "0"
     sparse0.mkdir(parents=True, exist_ok=True)
     best.write(sparse0)
@@ -817,6 +984,11 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
 
     ctx.log.emit("sfm", "progress", "undistorting to PINHOLE")
     dense = ctx.dense_dir
+    need, free = undistort_bytes(images, sparse0), shutil.disk_usage(ctx.out).free + _dir_bytes(dense)
+    if free < need:  # checked before the old views go: COLMAP's writers do not report a full disk (check_text_model)
+        raise RuntimeError(f"not enough disk to undistort the views: about {need / 1e9:.1f} GB needed, "
+                           f"{free / 1e9:.1f} GB free under {ctx.out}. Free some space and run again: the camera "
+                           "solve is kept and not redone")
     if dense.exists():
         shutil.rmtree(dense)
     pycolmap.undistort_images(dense, sparse0, images)
@@ -829,10 +1001,11 @@ def _map(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n_images: int, 
     txt = dense / "sparse_txt"
     txt.mkdir(parents=True, exist_ok=True)
     rec.write_text(txt)
+    check_text_model(txt, rec)
 
     reg = rec.num_reg_images()
     report = {"features": features, "featuresRequested": requested, "matcher": matcher, "loopDetection": loops, "mapper": mapper, "mapperReason": mapper_why, "mapperFallback": fallback, "mapperSeconds": seconds, **extra,
-              "trajectoryJumps": jumps, "droppedViews": len(dropped) + len(spikes), "droppedSpikes": spikes, "images": n_images, "registered": reg,
+              "trajectoryJumps": jumps, "contradictedJumps": len(contra), "droppedViews": len(dropped) + len(spikes), "droppedSpikes": spikes, "images": n_images, "registered": reg,
               "registeredRatio": reg / n_images, "models": len(models), "points": rec.num_points3D(),
               "meanReprojErrorPx": float(rec.compute_mean_reprojection_error()),
               "focalPx": float(next(iter(rec.cameras.values())).params[0]), "focalPrior": cam_params, "refill": refill_rep,

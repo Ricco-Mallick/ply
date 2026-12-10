@@ -132,6 +132,87 @@ def build_config(st, data: str, result: str, preset: str, ppisp: bool | None, an
                  **({"exposureAffine": True} if exposure_affine and getattr(cfg, "post_processing", None) == "bilateral_grid" else {})}
 
 
+# Opaque flat splats (--surfel). Echo-3's published splats are ~99% flat discs (thin axis at the format's floor) with a
+# median opacity of 0.97: one solid disc per spot on a surface, which still reads as that surface from an angle the
+# capture never took. MCMC's recipe leaves Ply's at a median of 0.10: stacks of faint blobs that fit the photos and
+# turn to haze off the path. Two changes on top of the recipe, nothing else touched:
+#  - flatten: from SURFEL_FLATTEN_FROM steps on, every splat's smallest axis is held at or under SURFEL_THIN_M
+#    (Gaussian Surfels: the disc's own orientation carries the surface normal);
+#  - binarise: from SURFEL_BINARIZE_FROM of the run on, the L1 push towards zero becomes an entropy loss that pushes
+#    each opacity to 0 or 1. It starts while MCMC still relocates, so splats driven to zero are moved to where they
+#    are needed instead of piling up dead after refine_stop_iter.
+SURFEL_THIN_M = 2e-4
+SURFEL_FLATTEN_FROM = 500
+SURFEL_BINARIZE_FROM = 0.5
+SURFEL_BINARIZE_WEIGHT = 0.02
+SURFEL_STATS_EVERY = 1000
+
+
+def surfel_stats(scales, opacities, sample: int = 200_000) -> dict:
+    """Flat share (thin < 0.1 x middle axis), opacity quantiles and the dead share, on up to `sample` splats (the same
+    numbers ~/ply-eval/echo3-study/surfel_stats.py reads from a file)."""
+    import torch
+    with torch.no_grad():
+        n = int(scales.shape[0])
+        idx = torch.randperm(n, device=scales.device)[:sample] if n > sample else slice(None)
+        s = torch.sort(torch.exp(scales[idx].float()), dim=1).values
+        o = torch.sigmoid(opacities[idx].float().reshape(-1))
+        flat = (s[:, 0] < 0.1 * s[:, 1].clamp_min(1e-12)).float().mean()
+        return {"splats": n, "flat": round(float(flat), 4), "opacityMedian": round(float(o.median()), 4),
+                "opaque": round(float((o > 0.9).float().mean()), 4), "faint": round(float((o < 0.2).float().mean()), 4),
+                "dead": round(float((o < 0.005).float().mean()), 4), "largestAxisMedianM": round(float(s[:, 2].median()), 5)}
+
+
+def install_surfels(st, cfg, thin: float = SURFEL_THIN_M, flatten_from: int = SURFEL_FLATTEN_FROM,
+                    binarize_from: float = SURFEL_BINARIZE_FROM, weight: float = SURFEL_BINARIZE_WEIGHT,
+                    log=print) -> dict:
+    """Wrap the MCMC strategy instance and gsplat's opacity regulariser for opaque flat splats (see SURFEL_* above).
+
+    The strategy's step_post_backward runs after the optimiser step at the pinned gsplat, so the thin axis is clamped on
+    the values the next render uses. The opacity regulariser is only called while cfg.opacity_reg > 0, so that must
+    stay on (it is the MCMC recipe's own term until binarisation starts)."""
+    import math
+
+    import torch
+    if not cfg.opacity_reg or cfg.opacity_reg <= 0:
+        raise ValueError("--surfel binarises through gsplat's opacity regulariser: it needs --opacity-reg > 0")
+    strat = cfg.strategy
+    start_bin = int(round(cfg.max_steps * binarize_from))
+    log_thin = math.log(thin)
+    now = {"step": 0}
+    pre, post = strat.step_pre_backward, strat.step_post_backward
+
+    def step_pre_backward(params, optimizers, state, step, info, *a, **k):
+        now["step"] = int(step)
+        return pre(params, optimizers, state, step, info, *a, **k)
+
+    def step_post_backward(params, optimizers, state, step, info, *a, **k):
+        out = post(params, optimizers, state, step, info, *a, **k)
+        if step >= flatten_from:
+            with torch.no_grad():
+                s = params["scales"]
+                i = s.argmin(dim=1, keepdim=True)
+                s.scatter_(1, i, s.gather(1, i).clamp(max=log_thin))
+        if step % SURFEL_STATS_EVERY == 0 or step == cfg.max_steps - 1:
+            log(json.dumps({"plySurfels": {"step": int(step), **surfel_stats(params["scales"], params["opacities"])}}))
+        return out
+
+    strat.step_pre_backward = step_pre_backward
+    strat.step_post_backward = step_post_backward
+    l1 = st.opacity_reg_loss
+    w0 = float(cfg.opacity_reg)
+
+    def opacity_reg_loss(opacities):
+        if now["step"] < start_bin:
+            return l1(opacities)
+        o = torch.sigmoid(opacities).clamp(1e-4, 1 - 1e-4)
+        entropy = -(o * torch.log(o) + (1 - o) * torch.log(1 - o)).mean()
+        return entropy * (weight / w0)  # gsplat multiplies by cfg.opacity_reg
+
+    st.opacity_reg_loss = opacity_reg_loss
+    return {"thinM": thin, "flattenFrom": int(flatten_from), "binarizeFrom": start_bin, "binarizeWeight": weight}
+
+
 def depth_l1_loss(pred_depth, gt_depth, scene_scale: float = 1.0):
     """gsplat's sparse depth loss (L1 in disparity): the same value, with a gradient that stays finite.
 
@@ -203,6 +284,12 @@ def main(argv: list[str] | None = None) -> int:
                                        "count (its SH is cut to --sh-degree)")
     ap.add_argument("--grow-cap", type=int, help="with --from-ply: let MCMC add splats up to this many (a growth round, plypipe.growth)")
     ap.add_argument("--world-scale", type=float, help="median camera distance (scene units): MCMC noise/scale_reg follow it")
+    ap.add_argument("--surfel", action="store_true", help="opaque flat splats (SURFEL_* in this module): thin axis held "
+                                                          "at --surfel-thin, opacities pushed to 0 or 1 from mid-run")
+    ap.add_argument("--surfel-thin", type=float, default=SURFEL_THIN_M, help="--surfel: thin-axis ceiling in metres")
+    ap.add_argument("--surfel-binarize-from", type=float, default=SURFEL_BINARIZE_FROM,
+                    help="--surfel: share of the run after which opacities are pushed to 0 or 1")
+    ap.add_argument("--surfel-binarize-weight", type=float, default=SURFEL_BINARIZE_WEIGHT, help="--surfel: entropy weight")
     ap.add_argument("--restore", help="folder for restore points: autosave every PLY_AUTOSAVE_MIN minutes, save-and-exit on a signal (plypipe.restore)")
     ap.add_argument("--resume", action="store_true", help="continue from the restore point in --restore when its settings match")
     ap.add_argument("--packed", action="store_true", help="gsplat's packed rasterisation: less VRAM, a little slower (plypipe.device)")
@@ -243,7 +330,7 @@ def main(argv: list[str] | None = None) -> int:
                                 exposure_affine=a.exposure_affine, grow_cap=a.grow_cap or 0)
     block = None
     patched = [flag for flag, on in (("--holdout-block", a.holdout_block), ("--depth-loss", a.depth_loss), ("--from-ply", start),
-                                     ("--masks", a.masks), ("--init-points", a.init_points)) if on]
+                                     ("--masks", a.masks), ("--init-points", a.init_points), ("--surfel", a.surfel)) if on]
     if patched:
         import torch
         if not a.dry_run and torch.cuda.device_count() > 1:  # gsplat would spawn workers that do not see the patch
@@ -281,6 +368,9 @@ def main(argv: list[str] | None = None) -> int:
         fix_selective_adam(st)
     if a.loader_workers is not None:
         summary["loaderWorkers"] = limit_loader_workers(st, a.loader_workers)
+    if a.surfel:  # binarisation starts at a share of max_steps (steps_scaler is always 1 here)
+        summary["surfel"] = install_surfels(st, cfg, a.surfel_thin, SURFEL_FLATTEN_FROM, a.surfel_binarize_from,
+                                            a.surfel_binarize_weight, log=lambda s: print(s, flush=True))
     cfg.adjust_steps(cfg.steps_scaler)
     if a.restore and not a.dry_run:
         from plypipe import restore

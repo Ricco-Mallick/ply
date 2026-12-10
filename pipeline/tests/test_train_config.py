@@ -574,3 +574,74 @@ def test_mcmc_noise_follows_the_room_by_default():
     assert p.parse_args(["run", "x", "--out", "y"]).scale_mcmc is True
     assert p.parse_args(["run", "x", "--out", "y", "--no-scale-mcmc"]).scale_mcmc is False
     assert p.parse_args(["run", "x", "--out", "y", "--scale-mcmc"]).scale_mcmc is True  # the old opt-in still parses
+
+
+class _Strategy:
+    """MCMCStrategy's two hooks as simple_trainer calls them (keywords), recording the calls."""
+
+    def __init__(self):
+        self.calls = []
+
+    def step_pre_backward(self, params, optimizers, state, step, info):
+        self.calls.append(("pre", step))
+
+    def step_post_backward(self, params, optimizers, state, step, info, lr=0.0, scene=None):
+        self.calls.append(("post", step))
+
+
+def _surfel_setup(torch, steps=1000, opacity_reg=0.01):
+    cfg = types.SimpleNamespace(strategy=_Strategy(), max_steps=steps, opacity_reg=opacity_reg)
+    fake_st = types.SimpleNamespace(opacity_reg_loss=lambda o: torch.sigmoid(o).mean())
+    return cfg, fake_st
+
+
+def test_surfels_hold_the_thin_axis_only_from_the_flatten_step_and_keep_the_strategys_own_work():
+    torch = pytest.importorskip("torch")
+    cfg, fake_st = _surfel_setup(torch)
+    logs = []
+    info = train_launcher.install_surfels(fake_st, cfg, thin=1e-3, flatten_from=10, log=logs.append)
+    assert info["binarizeFrom"] == 500 and info["thinM"] == 1e-3
+    scales = torch.log(torch.tensor([[0.05, 0.02, 0.03], [0.01, 0.2, 0.0005]]))
+    params = {"scales": torch.nn.Parameter(scales.clone()), "opacities": torch.nn.Parameter(torch.zeros(2))}
+    cfg.strategy.step_post_backward(params=params, optimizers={}, state={}, step=5, info={}, lr=1.0, scene=None)
+    assert torch.equal(params["scales"].data, scales)  # before the flatten step: untouched
+    cfg.strategy.step_post_backward(params=params, optimizers={}, state={}, step=10, info={}, lr=1.0, scene=None)
+    s = torch.exp(params["scales"].data)
+    assert torch.allclose(s[0], torch.tensor([0.05, 0.001, 0.03]), rtol=1e-5)  # only the smallest axis, down to thin
+    assert torch.allclose(s[1], torch.tensor([0.01, 0.2, 0.0005]), rtol=1e-5)  # already under thin: left alone
+    assert cfg.strategy.calls == [("post", 5), ("post", 10)]  # MCMC's relocation and noise still run every step
+
+
+def test_surfels_switch_the_opacity_term_from_mcmcs_l1_to_binarising_at_the_set_share_of_the_run():
+    torch = pytest.importorskip("torch")
+    cfg, fake_st = _surfel_setup(torch, steps=1000, opacity_reg=0.01)
+    l1 = fake_st.opacity_reg_loss
+    train_launcher.install_surfels(fake_st, cfg, binarize_from=0.5, weight=0.02, log=lambda s: None)
+    o = torch.tensor([-3.0, 0.0, 3.0], requires_grad=True)
+    cfg.strategy.step_pre_backward(params={}, optimizers={}, state={}, step=499, info={})
+    assert torch.isclose(fake_st.opacity_reg_loss(o), l1(o))  # MCMC's recipe until then
+    cfg.strategy.step_pre_backward(params={}, optimizers={}, state={}, step=500, info={})
+    loss = fake_st.opacity_reg_loss(o) * cfg.opacity_reg  # simple_trainer multiplies by opacity_reg
+    loss.backward()
+    assert o.grad[0] > 0 and o.grad[2] < 0  # faint pushed to 0, strong pushed to 1
+    assert abs(float(o.grad[1])) < 1e-6  # the undecided middle is a stationary point
+    assert ("pre", 500) in cfg.strategy.calls
+
+
+def test_surfels_need_the_opacity_regulariser_to_be_on():
+    torch = pytest.importorskip("torch")
+    cfg, fake_st = _surfel_setup(torch, opacity_reg=0.0)
+    with pytest.raises(ValueError):
+        train_launcher.install_surfels(fake_st, cfg)
+
+
+def test_surfel_stats_read_flat_and_opaque_splats():
+    torch = pytest.importorskip("torch")
+    scales = torch.log(torch.tensor([[0.01, 0.01, 1e-4], [0.01, 0.02, 0.03]]))
+    stats = train_launcher.surfel_stats(scales, torch.tensor([5.0, -5.0]))
+    assert stats["flat"] == 0.5 and stats["opaque"] == 0.5 and stats["faint"] == 0.5 and stats["splats"] == 2
+
+
+def test_train_stage_passes_surfel_on_only_when_asked(tmp_path, monkeypatch):
+    assert "--surfel" in _stage_command(tmp_path, monkeypatch, surfel=True)
+    assert "--surfel" not in _stage_command(tmp_path, monkeypatch)

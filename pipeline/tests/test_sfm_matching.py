@@ -142,6 +142,74 @@ def test_steps_between_clips_are_not_jumps():
     assert sfm.drop_spikes(rec, clip_of=clips) == []
 
 
+def _excursion_walk():
+    """A DSLR walk in miniature, 10 cm steps: 30-33 were taken across the room facing the twin door. The
+    solve snapped 30 next to 29, put 31 eight steps off, hung 32-33 about 40 steps away, and the walk comes back at 34
+    next to where it left (the photographer returned to the same spot). 120 views: 5 dropped stay under the 5% cap."""
+    import numpy as np
+    ims = _walk(120)
+    for im, c in zip(ims[30:34], ([2.95, 0.05, 0.0], [2.95, 0.84, 0.0], [2.0, 4.0, 0.0], [2.5, 4.6, 0.0])):
+        im._c = np.array(c)
+    for im in ims[34:]:
+        im._c = im._c - np.array([0.4, 0.0, 0.0])
+    return ims
+
+
+def test_a_stretch_out_and_back_is_dropped_with_the_view_either_side():
+    rec = FakeRec(_excursion_walk())
+    assert sfm.trajectory_jumps(rec) == 2
+    assert sfm.drop_spikes(rec) == []                                   # more than one view out: not a spike
+    assert sfm.drop_excursions(rec) == [f"{i:06d}.jpg" for i in range(30, 35)]   # 30, snapped onto the walk, included
+    assert [im.name for im in rec.images.values() if not im.has_pose] == [f"{i:06d}.jpg" for i in range(30, 35)]
+    assert sfm.trajectory_jumps(rec) == 0
+
+
+def test_a_walk_that_goes_on_elsewhere_is_not_an_excursion():
+    import numpy as np
+    ims = _walk()
+    for im in ims[30:]:
+        im._c = im._c + np.array([0.0, 6.0, 0.0])
+    rec = FakeRec(ims)
+    assert sfm.drop_excursions(rec) == [] and sfm.trajectory_jumps(rec) == 1
+
+
+def test_a_long_stretch_glued_elsewhere_is_left_to_the_gate():
+    """20 views off and back is not a few stray poses: _map's contradicted-jumps gate stops that run instead."""
+    import numpy as np
+    ims = _walk()
+    for im in ims[20:40]:
+        im._c = im._c + np.array([0.0, 3.0, 0.0])
+    rec = FakeRec(ims)
+    assert sfm.drop_excursions(rec) == [] and sfm.trajectory_jumps(rec) == 2
+
+
+def test_many_excursions_mean_a_broken_solve_and_nothing_is_dropped():
+    import numpy as np
+    ims = _walk(100)
+    for s in (20, 50, 80):
+        for k in range(s, s + 2):
+            ims[k]._c = ims[k]._c + np.array([0.0, 4.0, 0.0])
+    rec = FakeRec(ims)
+    assert sfm.drop_excursions(rec, max_share=0.2) != []                # each one alone is an excursion
+    rec = FakeRec(ims)
+    for im in rec.images.values():
+        im.has_pose = True
+    assert sfm.drop_excursions(rec) == []                                # 12 views would be 12%: reported, not dropped
+    assert all(im.has_pose for im in rec.images.values()) and sfm.trajectory_jumps(rec) == 6
+
+
+def test_a_clip_that_ends_off_the_walk_is_not_an_excursion():
+    """Back where the last clip left off is a new clip starting, not the walk returning."""
+    import numpy as np
+    ims = _walk(33, "a.mp4") + _walk(90, "b.mp4", start=33, offset=(2.9, 0.0, 0.0))
+    for im in ims[30:33]:
+        im._c = im._c + np.array([0.0, 4.0, 0.0])                       # a.mp4 ends across the room
+    clips = {im.name: ("a.mp4" if int(im.name[:6]) < 33 else "b.mp4") for im in ims}
+    rec = FakeRec(ims)
+    assert sfm.drop_excursions(rec, clip_of=clips) == []
+    assert sfm.drop_excursions(rec) == [f"{i:06d}.jpg" for i in range(29, 34)]   # the same path read as one walk
+
+
 def test_clip_index_reads_the_frames_stage(tmp_path):
     import json
     (tmp_path / "frames_index.json").write_text(json.dumps([{"frame": "000000.jpg", "clip": "a.mp4", "t": 0.1}]))
@@ -216,3 +284,30 @@ def test_pairs_cover_clips_by_sequence_and_retrieval():
     assert (5, 45) in both                                                               # retrieval links the clips
     photos = sfm_torch.make_pairs(names[:10], None, None, ordered=False)
     assert len(photos) == 45                                                             # small photo set: exhaustive
+
+
+def test_a_text_model_cut_off_by_a_full_disk_is_caught(tmp_path):
+    """COLMAP's text writer said nothing when the disk filled: points3D.txt was empty and images.txt cut off."""
+    import pytest
+    rec = types.SimpleNamespace(num_points3D=lambda: 3, num_reg_images=lambda: 2)
+
+    def write(points, tail="\n"):
+        (tmp_path / "images.txt").write_text("# Image list\n# Number of images: 2\n1 1 0 0 0 0 0 0 1 a.jpg\n1.0 2.0 1\n"
+                                             "2 1 0 0 0 0 0 0 1 b.jpg\n1.0 2.0 -1" + tail)
+        (tmp_path / "points3D.txt").write_text("# 3D point list\n" + "".join(f"{i} 0 0 0 1 2 3 0.5 1 0\n" for i in range(points)))
+
+    write(3)
+    sfm.check_text_model(tmp_path, rec)
+    for points, tail in ((2, "\n"), (3, ""), (0, "\n")):                # a point short; cut mid-line; nothing written
+        write(points, tail)
+        with pytest.raises(RuntimeError, match="not written whole"):
+            sfm.check_text_model(tmp_path, rec)
+
+
+def test_the_disk_check_counts_the_views_and_the_model(tmp_path):
+    (tmp_path / "frames").mkdir()
+    (tmp_path / "frames" / "a.jpg").write_bytes(b"x" * 1000)
+    (tmp_path / "s0").mkdir()
+    (tmp_path / "s0" / "images.bin").write_bytes(b"x" * 100)
+    (tmp_path / "frames" / "elsewhere.jpg").symlink_to(tmp_path / "s0" / "images.bin")   # deleting it frees nothing
+    assert sfm.undistort_bytes(tmp_path / "frames", tmp_path / "s0") == int(2.2 * 1000 + 2.6 * 100)

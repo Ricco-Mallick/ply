@@ -226,7 +226,7 @@ def run_stage(ctx: Ctx) -> dict:
         cmd.append("--packed")
     if dev.get("loaderWorkers") is not None:
         cmd += ["--loader-workers", str(dev["loaderWorkers"])]
-    for flag in ("pose_opt", "depth_loss", "bilateral_grid", "exposure_affine", "random_bkgd"):
+    for flag in ("pose_opt", "depth_loss", "bilateral_grid", "exposure_affine", "random_bkgd", "surfel"):
         if ctx.opt(flag):
             cmd.append("--" + flag.replace("_", "-"))
     # an iPhone LiDAR capture trains against its measured depth (Echo-3-style: clean walls, no fog); --no-lidar-depth off

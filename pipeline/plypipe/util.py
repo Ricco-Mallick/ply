@@ -54,17 +54,34 @@ def marker(ctx: Ctx, stage: str) -> Path:
 
 
 def is_done(ctx: Ctx, stage: str) -> bool:
-    return marker(ctx, stage).exists()
+    """A marker that is not whole JSON is not done: a full disk once left an empty sfm.json, and
+    the next run skipped a stage whose text model was cut off."""
+    try:
+        json.loads(marker(ctx, stage).read_text())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def write_atomic(p: Path, text: str) -> None:
+    """Write text so that a crash or a full disk leaves the old file or none, never a cut-off one."""
+    tmp = p.with_name(p.name + ".tmp")
+    try:
+        tmp.write_text(text)
+        os.replace(tmp, p)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def mark_done(ctx: Ctx, stage: str, report: dict) -> None:
     m = marker(ctx, stage)
     m.parent.mkdir(parents=True, exist_ok=True)
-    m.write_text(json.dumps(report, indent=2, default=str))
     rep_path = ctx.out / "report.json"
     rep = json.loads(rep_path.read_text()) if rep_path.exists() else {}
     rep[stage] = report
-    rep_path.write_text(json.dumps(rep, indent=2, default=str))
+    write_atomic(rep_path, json.dumps(rep, indent=2, default=str))
+    write_atomic(m, json.dumps(report, indent=2, default=str))  # last: the marker is what makes the stage done
 
 
 def clear_from(ctx: Ctx, stages: Iterable[str]) -> None:

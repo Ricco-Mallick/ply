@@ -47,7 +47,8 @@ def signature(ctx, requested: str, cam_params: str | None, masks: bool) -> dict:
     return {"features": requested, "matcher": ctx.opt("matcher", "auto"), "exhaustiveMax": ctx.opt("exhaustive_max", 250),
             "loopDetection": not ctx.opt("no_loop_detection"), "loopPeriod": ctx.opt("loop_period", 10),
             "loopImages": ctx.opt("loop_images", 50), "cameraModel": ctx.opt("camera_model", "SIMPLE_RADIAL"),
-            "cameraPrior": cam_params, "masks": masks, "frames": hashlib.sha256(frames_rep).hexdigest()[:16]}
+            "cameraPrior": cam_params, "masks": masks, "frames": hashlib.sha256(frames_rep).hexdigest()[:16],
+            "pairing": 2}  # 2: large photo folders paired in shooting order first (sfm.photo_walk_share), not by look-alikes
 
 
 def kept_database(cdir: Path, sig: dict) -> str | None:

@@ -45,3 +45,33 @@ def test_frame_rate_and_resolution_default_to_the_plan():
     assert a.fps is None and a.long_side is None
     a = cli_mod.build_parser().parse_args(["run", "walk.mp4", "--out", "o", "--fps", "3", "--long-side", "1920"])
     assert a.fps == 3.0 and a.long_side == 1920
+
+
+def test_a_cut_off_marker_is_not_done_and_a_failed_write_leaves_none(tmp_path, monkeypatch):
+    """A full disk once left an empty sfm.json, and the next run skipped the broken stage."""
+    from pathlib import Path
+
+    import pytest
+
+    from plypipe.log import Log
+    from plypipe.util import Ctx, is_done, mark_done, marker
+    ctx = Ctx(out=tmp_path, log=Log(tmp_path, quiet=True))
+    marker(ctx, "sfm").parent.mkdir(parents=True)
+    marker(ctx, "sfm").write_text("")
+    assert not is_done(ctx, "sfm")
+    mark_done(ctx, "sfm", {"registered": 1351})
+    assert is_done(ctx, "sfm") and json.loads((tmp_path / "report.json").read_text())["sfm"]["registered"] == 1351
+
+    real = Path.write_text
+
+    def full_disk(self, *a, **k):
+        if self.name.endswith(".tmp"):
+            raise OSError(28, "No space left on device")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "write_text", full_disk)
+    with pytest.raises(OSError):
+        mark_done(ctx, "align", {"floor": 1})
+    monkeypatch.undo()
+    assert not is_done(ctx, "align") and not list(tmp_path.rglob("*.tmp"))
+    assert set(json.loads((tmp_path / "report.json").read_text())) == {"sfm"}

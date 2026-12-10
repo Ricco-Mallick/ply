@@ -141,6 +141,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--refill-max-min", type=float, default=30, help="refill stops starting rounds after this many minutes")
     g.add_argument("--no-mapper-fallback", action="store_true",
                    help="keep the global solve even when its camera path jumps or it drops views")
+    g.add_argument("--allow-broken-solve", action="store_true",
+                   help="train a photo walk even when consecutive photos that match each other sit far apart in the solve "
+                        "(stretches glued on in the wrong place: the run stops before training otherwise)")
     g.add_argument("--camera-model", choices=["SIMPLE_RADIAL", "RADIAL", "OPENCV", "OPENCV_FISHEYE"], default="SIMPLE_RADIAL",
                    help="lens model for SfM: OPENCV for wide action cams (DJI, GoPro), OPENCV_FISHEYE beyond ~150 deg")
     g.add_argument("--exhaustive-max", type=int, default=250, help="auto: exhaustive up to this many frames")
@@ -192,6 +195,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="MCMC opacity regulariser (A/B option; the trainer's default is 0.01)")
     g.add_argument("--pose-opt", action="store_true", help="refine camera poses during training (A/B option)")
     g.add_argument("--depth-loss", action="store_true", help="supervise depth at the SfM track points (A/B option)")
+    g.add_argument("--surfel", action="store_true", default=None,
+                   help="opaque flat splats (Echo-3 style): thin axis held near zero, opacities pushed to 0 or 1 from mid-run "
+                        "(plypipe.train_launcher.SURFEL_*); export then counts only the live splats")
     g.add_argument("--no-fill", dest="fill", action="store_false", default=None,
                    help="ship the floor as trained, without patching the holes the camera never saw")
     g.add_argument("--no-levels", dest="levels", action="store_false", default=None,

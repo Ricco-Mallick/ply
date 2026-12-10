@@ -149,7 +149,10 @@ class _Rec:
 
     def num_reg_images(self): return self.registered
     def write(self, path): pass
-    def write_text(self, path): pass
+    def write_text(self, path):  # a whole text model, as COLMAP writes it: sfm.check_text_model counts it
+        (path / "images.txt").write_text("# Image list\n" + "1 1 0 0 0 0 0 0 1 x.jpg\n\n" * self.num_reg_images())
+        (path / "points3D.txt").write_text("# 3D point list\n" + "1 0 0 0 0 0 0 0.5\n" * self.num_points3D())
+
     def num_points3D(self): return 1000
     def compute_mean_reprojection_error(self): return 0.5
 
@@ -260,3 +263,131 @@ def test_a_hierarchical_solve_of_the_synthetic_scene_registers_every_frame_from_
     rep = _resolve(synthetic_scene, tmp_path, "--mapper", "hierarchical", "--hier-leaf-max", "20")
     assert rep["mapper"] == "hierarchical" and rep["mapperFallback"] is None and rep["registered"] == rep["images"] == 60
     assert set(rep["mapperSeconds"]) == {"hierarchical", "bundle"}
+
+
+class _FakeDb:
+    """Just enough of pycolmap.Database for photo_walk_share: images and the verified pairs with inlier counts."""
+
+    def __init__(self, names, pairs):
+        self.ims = [types.SimpleNamespace(image_id=i + 1, name=n) for i, n in enumerate(names)]
+        self.pairs = {frozenset(p): k for p, k in pairs.items()}
+
+    def read_all_images(self):
+        return list(self.ims)
+
+    def exists_two_view_geometry(self, a, b):
+        return frozenset((a, b)) in self.pairs
+
+    def read_two_view_geometry(self, a, b):
+        import numpy as np
+        return types.SimpleNamespace(inlier_matches=np.zeros((self.pairs[frozenset((a, b))], 2)))
+
+    def close(self):
+        pass
+
+
+def _fake_pycolmap(db):
+    return types.SimpleNamespace(Database=types.SimpleNamespace(open=lambda path: db))
+
+
+def test_photos_shot_on_a_walk_are_recognised():
+    names = [f"{i:06d}.jpg" for i in range(10)]
+    walk = _FakeDb(names, {(i + 1, i + 2): 200 for i in range(9)})
+    assert sfm.photo_walk_share(_fake_pycolmap(walk), "db") == 1.0
+
+
+def test_a_shuffled_photo_set_is_not_a_walk():
+    names = [f"{i:06d}.jpg" for i in range(10)]
+    # every photo matched, but only to photos far away in name order
+    shuffled = _FakeDb(names, {(i + 1, (i + 5) % 10 + 1): 200 for i in range(10)})
+    assert sfm.photo_walk_share(_fake_pycolmap(shuffled), "db") < 0.6
+
+
+def test_weak_neighbour_pairs_do_not_count():
+    names = [f"{i:06d}.jpg" for i in range(10)]
+    weak = _FakeDb(names, {(i + 1, i + 2): 12 for i in range(9)})
+    assert sfm.photo_walk_share(_fake_pycolmap(weak), "db") == 0.0
+
+
+# ---- photo walks: paired in shooting order, solved incrementally, and never trained when glued wrong -------------
+
+def test_a_photo_walk_starts_incremental_and_a_photo_set_does_not():
+    assert sfm.choose_mapper(None, "images", 1400, walk=True) == ("incremental", "a photo walk of 1400 frames, at least 400")
+    assert sfm.choose_mapper(None, "images", 1400)[0] == "global"
+    assert sfm.choose_mapper(None, "images", 300, walk=True)[0] == "global"      # short: the global mapper is fine
+    assert sfm.choose_mapper("global", "images", 1400, walk=True) == ("global", "requested")
+
+
+class _View:
+    def __init__(self, name, centre):
+        self.name, self._c, self.has_pose, self.frame_id = name, centre, True, name
+
+    def projection_center(self):
+        return self._c
+
+
+def _glued_walk():
+    """A broken DSLR solve in miniature: 60 photos 5 cm apart; 20-39 glued on 3 m away (still matched to their
+    neighbours); and a real gap after 49 (the photographer walked 2 m: those two share nothing)."""
+    import numpy as np
+    views = []
+    for i in range(60):
+        c = np.array([0.05 * i, 0.0, 0.0]) + (np.array([0.0, 3.0, 0.0]) if 20 <= i < 40 else 0) + (2.0 if i >= 50 else 0)
+        views.append(_View(f"{i:06d}.jpg", c))
+    return types.SimpleNamespace(images={i: v for i, v in enumerate(views)})
+
+
+def test_matched_neighbours_far_apart_are_contradicted_and_a_real_gap_is_not():
+    rec = _glued_walk()
+    linked = lambda a, b: not (a == "000049.jpg" and b == "000050.jpg")   # every neighbour pair matched but the gap
+    got = sfm.contradicted_jumps(rec, linked)
+    assert [(a, b) for a, b, _ in got] == [("000019.jpg", "000020.jpg"), ("000039.jpg", "000040.jpg")]
+    assert all(r >= 8 for *_, r in got)
+    assert sfm.trajectory_jumps(rec) == 3                                  # the plain count cannot tell the gap apart
+
+
+def test_a_walk_with_only_real_gaps_passes():
+    import numpy as np
+    rec = _glued_walk()
+    for v in rec.images.values():
+        i = int(v.name[:6])
+        if 20 <= i < 40:
+            v._c = v._c - np.array([0.0, 3.0, 0.0])                      # stretch back in place
+    assert sfm.contradicted_jumps(rec, lambda a, b: not (a == "000049.jpg" and b == "000050.jpg")) == []
+
+
+def _pairing_run(tmp_path, monkeypatch, n, share):
+    """_extract_and_match on a photo folder with extraction stubbed out: which pairings ran, and what was recorded."""
+    calls: list = []
+    rec = lambda name: (lambda db, **kw: calls.append((name, kw)))
+    pc = types.SimpleNamespace(
+        FeatureMatcherType=types.SimpleNamespace(ALIKED_LIGHTGLUE="lg", SIFT_BRUTEFORCE="bf"),
+        FeatureMatchingOptions=lambda *a: types.SimpleNamespace(),
+        SequentialPairingOptions=lambda: types.SimpleNamespace(), VocabTreePairingOptions=lambda: types.SimpleNamespace(),
+        match_exhaustive=rec("exhaustive"), match_sequential=rec("sequential"), match_vocabtree=rec("vocabtree"))
+    monkeypatch.setattr(sfm, "_extract", lambda *a, **k: "sift")
+    monkeypatch.setattr(sfm, "photo_walk_share", lambda pycolmap, db: share)
+    monkeypatch.setattr(sfm, "vocab_tree", lambda feat, cache=None: tmp_path / "tree.bin")
+    ctx = Ctx(out=tmp_path, log=Log(tmp_path, quiet=True), opts={"features": "sift"})
+    cdir = tmp_path / "colmap"
+    got = sfm._extract_and_match(ctx, pc, cdir, cdir / "database.db", tmp_path / "frames", n, None, "sift", "images", None)
+    return got, calls, json.loads((cdir / "matching.json").read_text())
+
+
+def test_a_large_photo_walk_is_paired_in_shooting_order_only(tmp_path, monkeypatch):
+    (feat, matcher, loops), calls, m = _pairing_run(tmp_path, monkeypatch, 1400, 0.96)
+    assert [c[0] for c in calls] == ["sequential"] and (matcher, loops) == ("sequential", False)
+    pairing = calls[0][1]["pairing_options"]
+    assert pairing.overlap == 20 and pairing.quadratic_overlap and not getattr(pairing, "loop_detection", False)
+    assert m == {"features": "sift", "matcher": "sequential", "loopDetection": False, "walkShare": 0.96}
+
+
+def test_a_large_shuffled_photo_set_still_gets_look_alike_pairs(tmp_path, monkeypatch):
+    (_, matcher, loops), calls, m = _pairing_run(tmp_path, monkeypatch, 1400, 0.1)
+    assert [c[0] for c in calls] == ["sequential", "vocabtree"] and matcher == "vocabtree" and not loops
+    assert m["walkShare"] == 0.1
+
+
+def test_a_small_photo_set_is_still_paired_exhaustively(tmp_path, monkeypatch):
+    (_, matcher, _), calls, m = _pairing_run(tmp_path, monkeypatch, 300, 0.96)
+    assert [c[0] for c in calls] == ["exhaustive"] and matcher == "exhaustive" and "walkShare" not in m

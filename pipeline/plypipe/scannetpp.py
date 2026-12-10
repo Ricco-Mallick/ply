@@ -220,6 +220,9 @@ def dslr_pairs(job: Path, ref: dict) -> tuple[np.ndarray, np.ndarray, list[str]]
     gt_names = ref["meta"]["dslrNames"]
     gt_c = np.asarray(ref["meta"]["dslrCentres"], float)
     order = sorted(range(len(gt_names)), key=lambda i: gt_names[i])
+    if (job / "dslr_names.json").exists():  # a subset of the photos: the twin's numbers index this list instead
+        pos = {Path(g).stem: i for i, g in enumerate(gt_names)}
+        order = [pos[n] for n in json.loads((job / "dslr_names.json").read_text())]
     tw, gt, used = [], [], []
     for n, c in zip(names, centres):
         st = Path(n).stem
@@ -312,6 +315,35 @@ def _umeyama(a: np.ndarray, b: np.ndarray) -> tuple[float, np.ndarray, np.ndarra
     return s, R, mb - s * R @ ma
 
 
+def export_transform(ply: str | Path) -> np.ndarray | None:
+    """scene.json's transform (p_ply = s R p_twin + t) for a PLY that export (or a fill of its output) wrote in the
+    viewer's frame; None for the trained scene.ply, which is in the solve's frame like data/sparse/0."""
+    ply = Path(ply)
+    sj = ply.parent / "scene.json"
+    if ply.name == "scene.ply" or not sj.exists():
+        return None
+    T = json.loads(sj.read_text()).get("transform")
+    if T is None:
+        return None
+    T = np.asarray(T, float)
+    return None if np.allclose(T, np.eye(4)) else T
+
+
+def splats_to_twin(means: np.ndarray, quats: np.ndarray, log_scales: np.ndarray, T: np.ndarray):
+    """Undo export_transform on splat centres, rotations (wxyz) and log-scales. SH bands are not rotated."""
+    from plypipe import geometry
+    s = float(np.cbrt(np.linalg.det(T[:3, :3])))
+    R = T[:3, :3] / s
+    m = (means - T[:3, 3]) @ R / s
+    qi = geometry.mat_to_quat(R.T)                      # wxyz
+    w0, x0, y0, z0 = qi
+    q = quats / np.linalg.norm(quats, axis=1, keepdims=True)
+    w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+    qn = np.stack([w0 * w - x0 * x - y0 * y - z0 * z, w0 * x + x0 * w + y0 * z - z0 * y,
+                   w0 * y - x0 * z + y0 * w + z0 * x, w0 * z + x0 * y - y0 * x + z0 * w], 1)
+    return m, qn, log_scales - np.log(s)
+
+
 def score_job(job: str | Path, ref: dict, fps: float, ply: str | Path | None = None, tau: float = 0.05, icp: bool = False) -> dict:
     """Pose and per-class surface scores of a finished job (its scene.ply, or `ply`, e.g. a filled variant). The splats
     are moved into the laser frame, so tau is in real metres whatever the twin's scale error."""
@@ -321,14 +353,14 @@ def score_job(job: str | Path, ref: dict, fps: float, ply: str | Path | None = N
     ply = Path(ply) if ply else (job / "scene_clean.ply" if (job / "scene_clean.ply").exists() else job / "scene.ply")
     out["ply"] = ply.name
     if ply.exists():
-        pts = mushroom.twin_to_reference(sim, splat_points(ply))
+        raw = splat_points(ply)
+        pts = mushroom.twin_to_reference(sim, raw)
         out["surface"] = {"splats": int(len(pts)), **per_class(pts, ref["points"].astype(np.float64), ref["classes"], tau)}
         try:
             out["seen"] = render_scores(ply, sim, ref)
         except Exception as e:  # noqa: BLE001: no GPU, or gsplat missing
             out["seen"] = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
         if icp:
-            raw = splat_points(ply)
             sim2, info = icp_refine(sim, raw, ref["points"].astype(np.float64))
             pts2 = mushroom.twin_to_reference(sim2, raw)
             out["icp"] = {**info, "surface": per_class(pts2, ref["points"].astype(np.float64), ref["classes"], tau)}
@@ -428,9 +460,9 @@ def render_scores(ply: str | Path, sim: "mushroom.Similarity", ref: dict, views:
     dev = "cuda"
     _, c = clean.read_ply(Path(ply))
     t = lambda a: torch.as_tensor(np.ascontiguousarray(a), dtype=torch.float32, device=dev)  # noqa: E731
-    means = t(np.stack([c["x"], c["y"], c["z"]], 1))
-    quats = t(np.stack([c[f"rot_{i}"] for i in range(4)], 1))
-    scales = torch.exp(t(np.stack([c[f"scale_{i}"] for i in range(3)], 1)))
+    m_, q_, ls_ = (np.stack([c["x"], c["y"], c["z"]], 1).astype(np.float64), np.stack([c[f"rot_{i}"] for i in range(4)], 1).astype(np.float64),
+                   np.stack([c[f"scale_{i}"] for i in range(3)], 1).astype(np.float64))
+    means, quats, scales = t(m_), t(q_), torch.exp(t(ls_))
     opac = torch.sigmoid(t(c["opacity"]))
     colors = t(np.stack([c[f"f_dc_{i}"] for i in range(3)], 1))[:, None, :]
     T_inv = sim.inverse()                       # laser -> twin
@@ -542,3 +574,191 @@ def control_ply(ref: dict, dest: Path, mode: str = "laser", seed: int = 0) -> di
         np.stack([np.asarray(v, np.float32) for v in cols.values()], 1).tofile(f)
     info.update({"splats": n, "removed": int((~keep).sum()), "added": int(len(extra))})
     return info
+
+
+# ------------------------------------------------------------------ off-path photos (the DSLR test set)
+
+def dslr_test_views(raw: str | Path, split: str = "test") -> list[dict]:
+    """The scene's DSLR photos of one split (dslr/train_test_lists.json), undistorted: name, photo and mask paths, the
+    laser-frame world-from-camera rotation (OpenCV camera) and centre from dslr/colmap, and the pinhole K and size of
+    dslr/nerfstudio/transforms_undistorted.json. ScanNet++ takes its DSLR walk apart from the iPhone video, so for a
+    twin made from the video these are views the capture never stood at: where haze and view-dependent colour show."""
+    from plypipe import colmap_txt
+    raw = Path(raw)
+    lists = json.loads((raw / "dslr" / "train_test_lists.json").read_text())
+    names = set(lists.get(split) or [])
+    tr = json.loads((raw / "dslr" / "nerfstudio" / "transforms_undistorted.json").read_text())
+    K = np.array([[tr["fl_x"], 0, tr["cx"]], [0, tr["fl_y"], tr["cy"]], [0, 0, 1.0]])
+    w, h = int(tr["w"]), int(tr["h"])
+    model = colmap_txt.read_model(raw / "dslr" / "colmap")
+    out = []
+    for im in sorted(model.images, key=lambda i: i.name):
+        if Path(im.name).name not in names:
+            continue
+        Rcw = geometry.quat_to_mat(im.qvec)
+        c = -Rcw.T @ np.asarray(im.tvec, float)
+        base = Path(im.name).name
+        out.append({"name": base, "image": raw / "dslr" / "resized_undistorted_images" / base,
+                    "mask": raw / "dslr" / "resized_undistorted_masks" / (Path(base).stem + ".png"),
+                    "Rwc": Rcw.T, "centre": c, "K": K, "width": w, "height": h})
+    return out
+
+
+def dslr_pose_check(model_dir: str | Path, raw: str | Path, names: list[str]) -> dict:
+    """A camera solve of DSLR photos against the dataset's own poses (dslr/nerfstudio/transforms_undistorted.json, the
+    laser frame): one similarity fitted to the camera centres (worst 10% left out of the fit, three times), then each
+    view's position error in metres and rotation error in degrees. `names[i]` is the dataset stem of frame i
+    (plypipe numbers the photos in sorted order). The check a reprojection error cannot make: a solve can read
+    sub-pixel with every short window right to millimetres, yet whole stretches sit metres off."""
+    import pycolmap
+    tr = json.loads((Path(raw) / "dslr" / "nerfstudio" / "transforms_undistorted.json").read_text())
+    gt = {Path(f["file_path"]).stem: np.asarray(f["transform_matrix"], float) for f in tr["frames"] + tr.get("test_frames", [])}
+    rec = pycolmap.Reconstruction(str(model_dir))
+    P, G, RP, RG, idx = [], [], [], [], []
+    for im in rec.images.values():
+        if not im.has_pose:
+            continue
+        i = int(Path(im.name).stem)
+        if i >= len(names) or names[i] not in gt:
+            continue
+        cw = im.cam_from_world() if callable(im.cam_from_world) else im.cam_from_world
+        R = np.asarray(cw.rotation.matrix(), float)
+        P.append(-R.T @ np.asarray(cw.translation, float))
+        RP.append(R.T)
+        G.append(gt[names[i]][:3, 3])
+        RG.append(gt[names[i]][:3, :3] @ np.diag([1.0, -1.0, -1.0]))   # nerfstudio's OpenGL camera -> OpenCV
+        idx.append(i)
+    if len(P) < 10:
+        return {"error": f"only {len(P)} solved views matched the dataset's poses", "views": len(P), "of": len(names)}
+    P, G = np.array(P), np.array(G)
+    keep = np.ones(len(P), bool)
+    for _ in range(4):
+        s, R, t = _umeyama(P[keep], G[keep])
+        err = np.linalg.norm((s * (R @ P.T)).T + t - G, axis=1)
+        keep = err <= np.quantile(err, 0.9)
+    rot = np.array([np.degrees(np.arccos(np.clip((np.trace((R @ rp).T @ rg) - 1) / 2, -1, 1))) for rp, rg in zip(RP, RG)])
+    pct = lambda a: {f"p{q}": round(float(np.percentile(a, q)), 4) for q in (50, 90, 95, 99)} | {"max": round(float(a.max()), 4)}
+    worst = np.argsort(-err)[:10]
+    return {"views": int(len(P)), "of": len(names), "scale": round(float(s), 4), "positionM": pct(err), "rotationDeg": pct(rot),
+            "over10cm": int((err > 0.10).sum()), "over1m": int((err > 1.0).sum()),
+            "worst": [[int(idx[k]), names[idx[k]], round(float(err[k]), 3), round(float(rot[k]), 2)] for k in worst]}
+
+
+def view_in_ply_frame(view: np.ndarray, ply_from_twin: np.ndarray | None) -> np.ndarray:
+    """A twin-frame view matrix for a PLY written in another frame (export applies scene.json's transform,
+    p_ply = s R p_twin + t). Uniformly rescaling camera space leaves the image unchanged, so the result is kept rigid."""
+    if ply_from_twin is None:
+        return view
+    T = np.asarray(ply_from_twin, float)
+    s = float(np.cbrt(np.linalg.det(T[:3, :3])))
+    out = s * (view @ np.linalg.inv(T))
+    out[3] = [0, 0, 0, 1]
+    return out
+
+
+def laser_view_to_twin(sim: "mushroom.Similarity", Rwc: np.ndarray, centre: np.ndarray) -> np.ndarray:
+    """4x4 view matrix (camera-from-world, OpenCV) in the twin's frame for a camera given in the laser frame. The fit's
+    scale only changes depth, so the rotation is the laser one turned into the twin's axes."""
+    T_inv = sim.inverse()                      # laser -> twin
+    sR = T_inv[:3, :3]
+    s = float(np.cbrt(np.linalg.det(sR)))
+    Rt = (sR / s) @ Rwc                        # twin-from-camera
+    ct = (T_inv @ np.r_[centre, 1.0])[:3]
+    view = np.eye(4)
+    view[:3, :3] = Rt.T
+    view[:3, 3] = -Rt.T @ ct
+    return view
+
+
+def colour_correct(render: np.ndarray, photo: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """The render through the one affine colour map (3x4, least squares over the valid pixels) that best matches the
+    photo: a DSLR photo has its own exposure and white balance, which no twin can know; what is left is detail."""
+    x = render[valid].reshape(-1, 3).astype(np.float64)
+    y = photo[valid].reshape(-1, 3).astype(np.float64)
+    A = np.c_[x, np.ones(len(x))]
+    M, *_ = np.linalg.lstsq(A, y, rcond=None)
+    flat = np.c_[render.reshape(-1, 3), np.ones(render.shape[0] * render.shape[1])] @ M
+    return np.clip(flat.reshape(render.shape), 0.0, 1.0).astype(np.float32)
+
+
+def read_splats_sh(ply: str | Path) -> dict:
+    """Means, quats, scales (activated), opacities (activated) and SH coefficients (N, K, 3) with the degree, from a
+    3DGS PLY. f_rest is stored channel by channel (all red bands, then green, then blue)."""
+    from plypipe import clean
+    _, c = clean.read_ply(Path(ply))
+    rest = sorted((k for k in c if k.startswith("f_rest_")), key=lambda k: int(k.split("_")[-1]))
+    n = len(c["x"])
+    dc = np.stack([c[f"f_dc_{i}"] for i in range(3)], 1)[:, None, :]
+    if rest:
+        r = np.stack([c[k] for k in rest], 1).reshape(n, 3, len(rest) // 3).transpose(0, 2, 1)
+        sh = np.concatenate([dc, r], 1)
+    else:
+        sh = dc
+    return {"means": np.stack([c["x"], c["y"], c["z"]], 1), "quats": np.stack([c[f"rot_{i}"] for i in range(4)], 1),
+            "scales": np.exp(np.stack([c[f"scale_{i}"] for i in range(3)], 1)),
+            "opacities": 1 / (1 + np.exp(-c["opacity"])), "sh": sh.astype(np.float32),
+            "degree": int(round(np.sqrt(sh.shape[1]))) - 1}
+
+
+def offpath_scores(ply: str | Path, sim: "mushroom.Similarity", views: list[dict], save_dir: str | Path | None = None,
+                   save: int = 6, ply_from_twin: np.ndarray | None = None) -> dict:
+    """ply_from_twin: the PLY's frame relative to the solve, if it is not the solve's own (None: scene.ply and
+    scene_clean.ply are both written in the solve's frame; scene.json's transform is applied by the viewer only).
+    Render the twin (all its SH bands, antialiased, black background) at each laser-frame photo in `views`
+    (dslr_test_views) and score it against the photo on the photo's valid pixels: PSNR, colour-corrected PSNR, SSIM
+    and LPIPS (AlexNet) on the colour-corrected render, and how much is see-through (alpha < 0.5). The first `save`
+    pairs are written side by side (render | photo) to save_dir. Needs a GPU (gsplat, torchmetrics)."""
+    import cv2
+    import torch
+    from gsplat import rasterization
+    from torchmetrics.image import StructuralSimilarityIndexMeasure
+    from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
+    dev = "cuda"
+    s = read_splats_sh(ply)
+    T_exp = ply_from_twin
+    t = lambda a: torch.as_tensor(np.ascontiguousarray(a), dtype=torch.float32, device=dev)  # noqa: E731
+    means, quats, scales, opac, sh = t(s["means"]), t(s["quats"]), t(s["scales"]), t(s["opacities"]), t(s["sh"])
+    ssim = StructuralSimilarityIndexMeasure(data_range=1.0).to(dev)
+    lpips = LearnedPerceptualImagePatchSimilarity(net_type="alex", normalize=True).to(dev)
+    if save_dir:
+        Path(save_dir).mkdir(parents=True, exist_ok=True)
+    rows = []
+    for k, v in enumerate(views):
+        photo = cv2.imread(str(v["image"]), cv2.IMREAD_COLOR)
+        if photo is None:
+            continue
+        photo = cv2.cvtColor(photo, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        h, w = photo.shape[:2]
+        K = np.array(v["K"], float)
+        if (w, h) != (v["width"], v["height"]):  # K is for the transforms' size; scale it to the photo's
+            K[0] *= w / v["width"]
+            K[1] *= h / v["height"]
+        m = cv2.imread(str(v["mask"]), cv2.IMREAD_GRAYSCALE) if Path(v["mask"]).exists() else None
+        valid = (m > 127) if m is not None and m.shape == (h, w) else np.ones((h, w), bool)
+        view = view_in_ply_frame(laser_view_to_twin(sim, np.asarray(v["Rwc"], float), np.asarray(v["centre"], float)), T_exp)
+        with torch.no_grad():
+            out, alpha, _ = rasterization(means, quats, scales, opac, sh, t(view)[None], t(K)[None], w, h,
+                                          sh_degree=s["degree"], rasterize_mode="antialiased")
+        render = out[0].clamp(0, 1).cpu().numpy()
+        a = alpha[0, ..., 0].cpu().numpy()
+        cc = colour_correct(render, photo, valid)
+        vm = valid[..., None]
+
+        def psnr(x):
+            mse = float(((x - photo) ** 2)[valid].mean())
+            return 10 * np.log10(1.0 / max(mse, 1e-10))
+        pt = lambda x: t(np.where(vm, x, 0.0)).permute(2, 0, 1)[None]  # noqa: E731
+        with torch.no_grad():
+            row = {"name": v["name"], "psnr": round(psnr(render), 2), "ccPsnr": round(psnr(cc), 2),
+                   "ssim": round(float(ssim(pt(cc), pt(photo))), 4), "lpips": round(float(lpips(pt(cc), pt(photo))), 4),
+                   "seeThroughPct": round(100 * float((a[valid] < 0.5).mean()), 2), "validPct": round(100 * float(valid.mean()), 1)}
+        rows.append(row)
+        if save_dir and k < save:
+            pair = np.concatenate([cc, photo], 1)
+            cv2.imwrite(str(Path(save_dir) / f"{k:02d}_{Path(v['name']).stem}.jpg"),
+                        cv2.cvtColor((pair * 255).astype(np.uint8), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 88])
+    if not rows:
+        return {"views": 0}
+    mean = lambda key: round(float(np.mean([r[key] for r in rows])), 4)  # noqa: E731
+    return {"views": len(rows), "shDegree": s["degree"], "splats": int(len(s["means"])),
+            **{key: mean(key) for key in ("psnr", "ccPsnr", "ssim", "lpips", "seeThroughPct")}, "perView": rows}

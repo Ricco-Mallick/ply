@@ -108,6 +108,18 @@ def align_actions(T: np.ndarray) -> list[str]:
     return ["-r", f"{ax:.6f},{ay:.6f},{az:.6f}", "-s", f"{s:.8f}", "-t", f"{t_e[0]:.6f},{t_e[1]:.6f},{t_e[2]:.6f}"]
 
 
+# --surfel: a splat under this opacity has been binarised to zero (MCMC's own floor for a dead splat is 0.005)
+SURFEL_LIVE = 0.01
+
+
+def live_count(ply: Path, floor: float = SURFEL_LIVE) -> int:
+    """Splats at or above `floor` activated opacity."""
+    _, cols = clean_mod.read_ply(ply)
+    if "opacity" not in cols:
+        return len(next(iter(cols.values()))) if cols else 0
+    return int((1.0 / (1.0 + np.exp(-cols["opacity"])) >= floor).sum())
+
+
 def value_filter_flags(opacity: float, scale: float | None) -> list[str]:
     """splat-transform `-V` filters in its user-facing units: opacity as a probability, scale in metres.
 
@@ -216,7 +228,11 @@ def run_stage(ctx: Ctx) -> dict:
     if box:
         base += ["-B", box]
     clean = not ctx.opt("no_clean")
-    total = ply_count(ply)
+    total = trained = ply_count(ply)
+    if ctx.opt("surfel"):
+        # opaque flat splats (--surfel): binarisation drives the splats a surface does not need to zero on purpose. They
+        # are not detail, so the 85 % floor below and the kept fraction count the live ones only
+        total = live_count(ply)
     # each probe is a full pass over the model; a 4M-splat export can spend more time probing than exporting
     probes = os.environ.get("PLY_EXPORT_PROBES", "1") != "0"
     # the value filters cut splats larger than 1 m; in a big room (a chapel, a hall) big splats are the walls, not
@@ -420,7 +436,7 @@ def run_stage(ctx: Ctx) -> dict:
     top = _topview(ctx, cleaned if cleaned.exists() else full)
     held = _heldout(ctx, holdout)
     return {"spz": full.name, "spzMB": round(full.stat().st_size / 2**20, 2), "lite": lite.name, "liteMB": round(lite.stat().st_size / 2**20, 2),
-            "cropBox": box, "cropDropped": drop_crop, "gaussiansIn": total, "gaussiansOut": n, "floaterFilter": floaters, "liteGaussians": lite_n,
+            "cropBox": box, "cropDropped": drop_crop, "gaussiansIn": total, **({"gaussiansTrained": trained} if trained != total else {}), "gaussiansOut": n, "floaterFilter": floaters, "liteGaussians": lite_n,
             **({"liteFinetune": tuned} if tuned else {}),
             "keptFraction": round(n / total, 3) if total else None,
             "exportFilters": {"opacity": chosen["opacity"], "scaleCap": chosen["scale"], "why": chosen["why"]},
