@@ -138,7 +138,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="do not go back to the video where frames failed to register (plypipe.refill)")
     g.add_argument("--refill-rounds", type=int, default=3,
                    help="refill rounds: each cuts the gaps again at 2x, 4x, 8x the kept rate and solves them into the model")
-    g.add_argument("--refill-max-min", type=float, default=30, help="refill stops starting rounds after this many minutes")
+    g.add_argument("--refill-max-min", type=float, default=30,
+                   help="time limit for all of refill (cutting, people masks and solving), checked inside each round "
+                        "and kept across a paused run; 0 skips refill")
     g.add_argument("--no-mapper-fallback", action="store_true",
                    help="keep the global solve even when its camera path jumps or it drops views")
     g.add_argument("--camera-model", choices=["SIMPLE_RADIAL", "RADIAL", "OPENCV", "OPENCV_FISHEYE"], default="SIMPLE_RADIAL",

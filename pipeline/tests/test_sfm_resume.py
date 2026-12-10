@@ -163,8 +163,8 @@ def test_a_stopped_solve_saves_and_the_next_one_carries_on_from_it(matched_scene
     assert any("finished in an earlier run" in m for m, _ in said)
 
 
-@pytest.mark.slow
-def test_refill_cuts_the_video_again_where_blurred_frames_lost_the_solve(tmp_path):
+def _blurred_turn_job(tmp_path):
+    """A 20 s synthetic walk cut to frames at 1.5/s, five of them smeared by a fast turn. Returns (job, base args)."""
     pytest.importorskip("pycolmap")
     if not shutil.which("ffmpeg"):
         pytest.skip("ffmpeg")
@@ -184,8 +184,15 @@ def test_refill_cuts_the_video_again_where_blurred_frames_lost_the_solve(tmp_pat
     assert cli.main([*base, "--until", "frames", "--fps", "1.5"]) == 0
     for p in sorted((job / "frames").glob("*.jpg"))[12:17]:  # a fast turn: five frames smeared past use
         cv2.imwrite(str(p), cv2.blur(cv2.imread(str(p)), (61, 61)))
-    assert cli.main([*base, "--until", "sfm", "--features", "sift", "--device", "cpu", "--mapper", "incremental",
-                     "--no-people-mask"]) == 0
+    return job, base + ["--until", "sfm", "--features", "sift", "--device", "cpu", "--mapper", "incremental",
+                        "--no-people-mask"]
+
+
+@pytest.mark.slow
+def test_refill_cuts_the_video_again_where_blurred_frames_lost_the_solve(tmp_path):
+    from plypipe import cli
+    job, args = _blurred_turn_job(tmp_path)
+    assert cli.main(args) == 0
     rep = json.loads((job / ".done" / "sfm.json").read_text())
     r = rep["refill"]
     assert r["before"] <= 25 and r["kept"] >= 8 and r["after"] == rep["registered"] > r["before"]
@@ -196,3 +203,76 @@ def test_refill_cuts_the_video_again_where_blurred_frames_lost_the_solve(tmp_pat
     new = [e for e in idx if e.get("refill")]
     assert len(new) == r["kept"] and all((job / "frames" / e["frame"]).is_file() for e in new)
     assert all(6.0 < e["t"] < 13.0 for e in new)  # inside the blurred stretch (frames 11-17 at 1.5/s)
+
+
+# ---- refill's time limit --------------------------------------------------------------------------------------------
+
+def test_a_refill_solve_gets_the_time_left_but_never_less_than_a_minute_and_never_no_limit():
+    from plypipe.stages import sfm
+    assert sfm.refill_solve_cap(600.0) == 600
+    assert sfm.refill_solve_cap(12.3) == sfm.REFILL_MIN_SOLVE_S        # frames already cut and matched: solve them
+    assert sfm.refill_solve_cap(-50.0) == sfm.REFILL_MIN_SOLVE_S       # over the limit still means a capped solve
+    assert sfm.refill_solve_cap(600.0, cap_s=120) == 120               # --incremental-max-s still wins
+    assert sfm.refill_solve_cap(-1.0, cap_s=0.2) == 1                  # 0 or less would mean no limit to COLMAP
+
+
+def test_masking_takes_only_the_frames_that_fit_in_half_the_time_left():
+    from plypipe.stages import sfm
+    assert sfm.refill_mask_fit(100, 600.0, None) == 100                # speed unknown: all of them
+    assert sfm.refill_mask_fit(100, -1.0, None) == 0                   # time is up: none
+    assert sfm.refill_mask_fit(100, 100.0, 2.0) == 25                  # half of 100 s at 2 s a frame
+    assert sfm.refill_mask_fit(100, 1e6, 2.0) == 100
+    assert sfm.refill_mask_fit(100, -5.0, 2.0) == 0
+
+
+def test_the_refill_clock_carries_its_spent_time_into_a_resumed_run(tmp_path, monkeypatch):
+    from plypipe.stages import sfm
+    monkeypatch.delenv("PLY_SFM_FRESH", raising=False)
+    clock = sfm.RefillClock(tmp_path, 1800)
+    clock.before = 1500.0                                              # as if an earlier run had used 25 min
+    clock.save()
+    again = sfm.RefillClock(tmp_path, 1800)
+    assert again.before >= 1500.0 and again.left() <= 300.0
+    monkeypatch.setenv("PLY_SFM_FRESH", "1")
+    assert sfm.RefillClock(tmp_path, 1800).before == 0.0               # a fresh solve starts over
+    monkeypatch.delenv("PLY_SFM_FRESH")
+    (tmp_path / sfm_resume.PROGRESS / sfm.REFILL_BUDGET).write_text("not json")
+    assert sfm.RefillClock(tmp_path, 1800).before == 0.0               # an unreadable record costs nothing
+
+
+def test_a_short_time_limit_still_gets_its_first_round_and_zero_gets_none(tmp_path, monkeypatch):
+    """The round-start rule (a minute left) must not stop a limit shorter than a minute before it begins."""
+    from plypipe.stages import sfm
+    monkeypatch.setenv("PLY_SFM_FRESH", "1")
+    starts = lambda limit_s: sfm.RefillClock(tmp_path, limit_s).may_start_round()
+    assert starts(30.0) and starts(1800.0) and not starts(0.0)
+    late = sfm.RefillClock(tmp_path, 1800.0)
+    late.before = 1750.0                                               # 50 s left of 30 min: no new round
+    assert not late.may_start_round()
+
+
+@pytest.mark.slow
+def test_refill_stops_inside_a_round_when_its_time_is_up(tmp_path, monkeypatch):
+    """The limit used to be read only between rounds. With a second of refill time, round 1 still starts (the minimum
+    round time is lowered so it can), its solve is cut by COLMAP's runtime cap, no second round starts, and the stage
+    finishes with a clean model: every camera has its photo and every unsolved cut frame is gone."""
+    import pycolmap
+    from plypipe import cli
+    from plypipe.stages import sfm
+    monkeypatch.setattr(sfm, "REFILL_MIN_ROUND_S", 0)
+    monkeypatch.setattr(sfm, "REFILL_MIN_SOLVE_S", 1)
+    job, args = _blurred_turn_job(tmp_path)
+    assert cli.main([*args, "--refill-max-min", str(1 / 60)]) == 0
+    rep = json.loads((job / ".done" / "sfm.json").read_text())
+    r = rep["refill"]
+    assert r["stopped"].startswith("time") and "solve" in r["timeLimited"], r
+    assert len(r["rounds"]) == 1 and r["rounds"][0]["solveCapped"] and r["rounds"][0]["solveCapS"] <= 2, r
+    assert r["after"] == rep["registered"] >= r["before"]
+    assert rep["mapperSeconds"]["refill"] < 60, rep["mapperSeconds"]
+    rec = pycolmap.Reconstruction(job / "colmap" / "sparse" / "0")
+    assert all((job / "frames" / im.name).is_file() for im in rec.images.values() if im.has_pose)
+    idx = json.loads((job / "frames_index.json").read_text())
+    solved = {im.name for im in rec.images.values() if im.has_pose}
+    assert all(e["frame"] in solved for e in idx if e.get("refill"))   # unsolved refill frames are not left behind
+    saved = json.loads((job / "colmap" / sfm_resume.PROGRESS / sfm.REFILL_BUDGET).read_text())
+    assert saved["spentS"] >= 1.0 and saved["limitS"] == 1.0

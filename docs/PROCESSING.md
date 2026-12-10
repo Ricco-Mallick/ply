@@ -137,6 +137,23 @@ extends the model that already exists. Frames that still fail are deleted. Frame
 A clip that never joined the model is left alone: it needs overlap at capture time.
 
 Flags: `--no-refill`, `--refill-rounds` (3), `--refill-max-min` (30). `report.json → sfm.refill` records
-before/after/kept and each round. On the synthetic blurred-turn test, 25 of 30 frames solved first. Refill
+before/after/kept and each round.
+
+The time limit covers all of refill, not just the start of each round. Before 10 Dec 2026 it was read only between
+rounds, so one round could run for hours (the office, 1 Dec: round 2 took 2.6 h against a 30-minute limit). Now:
+
+- no round starts with less than a minute left;
+- cutting stops between gaps once the time is up;
+- people masking is sized before it starts: it takes only the frames that fit in half the time left, at the speed
+  the first masking pass measured (the cut frames it can't mask are deleted, never solved unmasked);
+- the round's solve gets COLMAP's own runtime cap set to the time left, but at least a minute, because its frames
+  are already cut and matched. COLMAP stops between two frames when the cap is reached and skips the closing
+  whole-model adjustment, so a round overruns by at most one adjustment already under way;
+- the seconds spent are saved in `colmap/progress/refill-budget.json`, so a paused and resumed job carries on with
+  what it had left (`PLY_SFM_FRESH=1` starts over).
+
+`sfm.refill` then has `limitS`, `spentS`, `stopped` and `timeLimited` (which steps the limit cut short: `rounds`, `cut`,
+`masks`, `solve`), `notMasked`, and per round `solveCapS` and `solveCapped`. For a Day-1 first pass, `--refill-max-min 0`
+skips refill and a later full run fills the gaps. On the synthetic blurred-turn test, 25 of 30 frames solved first. Refill
 then added 22 sharp frames across the smeared stretch, all registered, with 0 path jumps and one camera.
 Refill needs the clips and ffmpeg on the machine, so a CPU solve box without the clips skips it with a warning.
