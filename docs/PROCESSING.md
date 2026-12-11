@@ -141,8 +141,8 @@ A clip that never joined the model is left alone: it needs overlap at capture ti
 Flags: `--no-refill`, `--refill-rounds` (3), `--refill-max-min` (30). `report.json → sfm.refill` records
 before/after/kept and each round.
 
-The time limit covers all of refill, not just the start of each round. Before 10 Dec 2026 it was read only between
-rounds, so one round could run for hours (the office, 1 Dec: round 2 took 2.6 h against a 30-minute limit). Now:
+The time limit covers all of refill (cutting, people masks and solving) and holds inside each round. Read only
+between rounds, it let the office's round 2 run 2.6 h against a 30-minute limit (1 Dec). The rules:
 
 - no round starts with less than a minute left;
 - cutting stops between gaps once the time is up;
