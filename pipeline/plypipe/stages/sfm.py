@@ -2,7 +2,8 @@
 """sfm: frames -> camera poses + sparse points (COLMAP 4.2.1 via pycolmap), undistorted to PINHOLE.
 
 Features: ALIKED (N16ROT) + LightGlue by default, falling back to SIFT if the ONNX models cannot
-be loaded. One SIMPLE_RADIAL camera shared by every frame (a phone video is one camera).
+be loaded. One camera shared by every frame of one size (a phone video is one camera): SIMPLE_RADIAL, or OPENCV
+when the clips come from a wide action camera (plypipe.lens; --camera-model overrides).
 Pairs: exhaustive for small captures (<= exhaustive_max frames, best loop closure), sequential
 with quadratic overlap otherwise (video order is a strong prior).
 Mapper: global SfM (GLOMAP, merged into COLMAP 4.x), keeping the largest model; ordered video of
@@ -11,7 +12,7 @@ for long captures are opt-in (--mapper): hierarchical (clusters mapped in parall
 and keyframes (every few frames solved first, the rest registered against them with their poses fixed).
 
 Outputs:
-    colmap/database.db, colmap/sparse/0          raw model (SIMPLE_RADIAL, binary)
+    colmap/database.db, colmap/sparse/0          raw model (SIMPLE_RADIAL or OPENCV, binary)
     dense/images, dense/sparse                    undistorted PINHOLE images + binary model
     dense/sparse_txt                              same model as text, read by `align`
 """
@@ -27,7 +28,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from plypipe import sfm_resume
+from plypipe import lens, sfm_resume
 from plypipe.util import Ctx
 
 # COLMAP's own retrieval trees (the URIs pycolmap 4.2.1 carries), one per descriptor. They are fetched here rather
@@ -597,7 +598,7 @@ def _refill(ctx: Ctx, pycolmap, db: Path, images: Path, best, features: str, mat
             by_clip.setdefault(index[n]["clip"], []).append(n)
         for clip, group in by_clip.items():
             reader = pycolmap.ImageReaderOptions()
-            reader.camera_model = ctx.opt("camera_model", "SIMPLE_RADIAL")
+            reader.camera_model = lens.camera_model(ctx)
             if clip in cam_of:  # the clip's own camera: its intrinsics are already solved
                 reader.existing_camera_id = cam_of[clip]
             if masks is not None:
@@ -710,6 +711,11 @@ def run_stage(ctx: Ctx) -> dict:
         pass
     requested = ctx.opt("features", "aliked")
     cam_params = focal_prior_params(images, float(ctx.opt("focal_35mm"))) if ctx.opt("focal_35mm") else None
+    model, model_why = lens.resolve(ctx)  # plypipe.lens: OPENCV for a wide action camera's clips
+    ctx.log.emit("sfm", "warn" if lens.overruled(ctx) else "progress", f"lens model {model}: {model_why}")
+    if cam_params and model != "SIMPLE_RADIAL":
+        ctx.log.emit("sfm", "warn", f"--focal-35mm is not used: its focal prior is written for SIMPLE_RADIAL, and {model} "
+                     "starts from COLMAP's own guess")
     if ctx.opt("reuse_matches") and db.exists():
         # re-solve from the matches already in the database (a crashed or re-tuned mapping): matching the chapel's
         # 1,236 frames took 10 min of GPU time, mapping is the part being redone
@@ -733,6 +739,9 @@ def run_stage(ctx: Ctx) -> dict:
             return {"partial": "matched", "features": features, "matcher": matcher, "loopDetection": loops,
                     "images": n_images}
     report = _map(ctx, pycolmap, cdir, db, images, n_images, source, features, requested, matcher, loops, cam_params)
+    report.update(cameraModel=model, cameraModelWhy=model_why)
+    if model != "SIMPLE_RADIAL":
+        report["focalPrior"] = None  # not applied (see _extract)
     if people_report is None and _masks(ctx) is not None:
         people_report = json.loads((_masks(ctx) / "people.json").read_text())
     if people_report is not None:
@@ -766,7 +775,7 @@ def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n
             ctx.log.emit("sfm", "progress", "ALIKED + LightGlue in PyTorch (this pycolmap has no ONNX runtime)", images=n_images)
             db.unlink(missing_ok=True)
             reader = pycolmap.ImageReaderOptions()
-            reader.camera_model = ctx.opt("camera_model", "SIMPLE_RADIAL")
+            reader.camera_model = lens.camera_model(ctx)
             if cam_params and reader.camera_model == "SIMPLE_RADIAL":
                 reader.camera_params = cam_params
             stats = sfm_torch.extract_and_match(
@@ -786,7 +795,7 @@ def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n
     (cdir / "features.txt").write_text(features)
     ctx.log.emit("sfm", "progress", f"extracting {features} features", images=n_images, cameraPrior=cam_params)
     try:
-        _extract(pycolmap, db, images, features, device, cam_params, ctx.opt("camera_model", "SIMPLE_RADIAL"), _masks(ctx))
+        _extract(pycolmap, db, images, features, device, cam_params, lens.camera_model(ctx), _masks(ctx))
     except Exception as e:  # ONNX model download/runtime missing -> SIFT
         if features != "aliked":
             raise
@@ -794,7 +803,7 @@ def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n
         db.unlink(missing_ok=True)
         features = "sift"
         (cdir / "features.txt").write_text(features)
-        _extract(pycolmap, db, images, features, device, cam_params, ctx.opt("camera_model", "SIMPLE_RADIAL"), _masks(ctx))
+        _extract(pycolmap, db, images, features, device, cam_params, lens.camera_model(ctx), _masks(ctx))
 
     ctx.log.emit("sfm", "progress", "matching")
     # several clips: frames from different clips sit next to each other in the numbering, so sequential pairing
@@ -832,7 +841,7 @@ def _extract_and_match(ctx: Ctx, pycolmap, cdir: Path, db: Path, images: Path, n
         db.unlink(missing_ok=True)
         features = "sift"
         (cdir / "features.txt").write_text(features)
-        _extract(pycolmap, db, images, features, device, cam_params, ctx.opt("camera_model", "SIMPLE_RADIAL"), _masks(ctx))
+        _extract(pycolmap, db, images, features, device, cam_params, lens.camera_model(ctx), _masks(ctx))
         tree = tree_for(features)
         matcher = _match(pycolmap, db, features, n_images, want, exhaustive_max, device, tree, unordered,
                          int(ctx.opt("loop_period", 10) or 10), int(ctx.opt("loop_images", 50) or 50))

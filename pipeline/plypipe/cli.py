@@ -143,8 +143,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "and kept across a paused run; 0 skips refill")
     g.add_argument("--no-mapper-fallback", action="store_true",
                    help="keep the global solve even when its camera path jumps or it drops views")
-    g.add_argument("--camera-model", choices=["SIMPLE_RADIAL", "RADIAL", "OPENCV", "OPENCV_FISHEYE"], default="SIMPLE_RADIAL",
-                   help="lens model for SfM: OPENCV for wide action cams (DJI, GoPro), OPENCV_FISHEYE beyond ~150 deg")
+    # no argparse default, as with --mapper: the frames stage reads the camera off the clips (plypipe.lens)
+    g.add_argument("--camera-model", choices=["SIMPLE_RADIAL", "RADIAL", "OPENCV", "OPENCV_FISHEYE"],
+                   help="lens model for SfM. Default: OPENCV when the clips come from a wide action camera (DJI, GoPro: "
+                        "read from the file's tags, else its name), SIMPLE_RADIAL otherwise. OPENCV_FISHEYE beyond ~150 deg")
     g.add_argument("--exhaustive-max", type=int, default=250, help="auto: exhaustive up to this many frames")
     g.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
     r.add_argument("--no-growth", action="store_true",

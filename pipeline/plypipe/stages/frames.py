@@ -20,7 +20,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from plypipe import plan
+from plypipe import lens, plan
 from plypipe.util import Ctx, need, run
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".tif", ".tiff"}
@@ -209,6 +209,13 @@ def run_stage(ctx: Ctx, src: Path) -> dict:
         return _ar_frames(ctx, src, tars, videos, out, fps, oversample, long_side, max_frames, probes)
     if not videos:
         raise ValueError(f"no videos in {src}")
+    # which lens model the solve starts from: OPENCV for a wide action camera (DJI, GoPro), read off the clips' tags
+    cam = lens.detect(videos)
+    ctx.log.emit("frames", "progress", f"lens: {cam['model']}, {cam['why']}")
+    if cam.get("mixed"):
+        ctx.log.emit("frames", "warn", f"clips from different cameras: {', '.join(cam['mixed'])} not from the action camera "
+                     "the other clips came from. Clips with the same frame size share one camera in the solve, so film a "
+                     "capture with one camera")
     # the capture app ships capture.json (quality + sensor log, spans to skip) next to the clips; keep it with the job
     if src.is_dir() and (src / "capture.json").exists():
         shutil.copy2(src / "capture.json", ctx.out / "capture.json")
@@ -220,7 +227,8 @@ def run_stage(ctx: Ctx, src: Path) -> dict:
         clips.append({"file": v.name, "firstFrame": kept, **st, "color": {**pr["color"], "toneMapped": bool(tm)}})
         kept += st["kept"]
     if len(clips) == 1:
-        return {"source": "video", **{k: v for k, v in clips[0].items() if k not in ("file", "firstFrame")}, **color_summary(clips)}
+        return {"source": "video", **{k: v for k, v in clips[0].items() if k not in ("file", "firstFrame")}, **color_summary(clips),
+                "lens": cam}
     soft = blurry_clips(clips)
     if soft:
         ctx.log.emit("frames", "warn", "much blurrier than the sharpest clip (kept, since dropping them would open gaps in "
@@ -228,7 +236,7 @@ def run_stage(ctx: Ctx, src: Path) -> dict:
                      + ", ".join(f"{c['file']} ({c['ratio']:.0%})" for c in soft))
     return {"source": "videos", "clips": clips, "kept": kept, "dropped": sum(c["dropped"] for c in clips),
             "sharpnessMedian": float(np.median([c["sharpnessMedian"] for c in clips])), "blurryClips": soft,
-            **color_summary(clips)}
+            **color_summary(clips), "lens": cam}
 
 
 def blurry_clips(clips: list[dict], ratio: float = 0.3) -> list[dict]:

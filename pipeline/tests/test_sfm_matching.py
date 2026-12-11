@@ -175,7 +175,8 @@ def test_reuse_matches_skips_extraction_and_matching(tmp_path, monkeypatch):
     monkeypatch.setattr(sfm, "_extract_and_match", lambda *a, **k: (_ for _ in ()).throw(AssertionError("re-matched")))
     monkeypatch.setattr(sfm, "_map", lambda ctx, pc, cdir, db, images, n, source, features, requested, matcher, loops, cam:
                         seen.update(features=features, matcher=matcher, loops=loops, n=n) or {"ok": True})
-    assert sfm.run_stage(ctx) == {"ok": True}
+    rep = sfm.run_stage(ctx)
+    assert rep["ok"] and rep["cameraModel"] == "SIMPLE_RADIAL"     # no lens recorded by the frames stage: the default
     assert seen == {"features": "sift", "matcher": "sequential", "loops": True, "n": 12}
     assert (ctx.colmap_dir / "database.db").exists() and not (ctx.colmap_dir / "sparse_all").exists()
 
