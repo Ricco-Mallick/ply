@@ -249,7 +249,7 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     return json({ ok: true, jobId: copyId, copied: true, from: job.id, worker, args: JSON.parse(args) });
   }
 
-  if (p === '/' || p === '/v1') return json({ ok: true, service: 'ply-api', version: env.CF_VERSION?.tag ?? env.VERSION ?? 'manual', deployedAt: env.CF_VERSION?.timestamp ?? env.DEPLOYED_AT ?? null, id: env.CF_VERSION?.id ?? null }, 200, { 'cache-control': 'no-store' });
+  if (p === '/' || p === '/v1') return json({ ok: true, service: 'ply-api', version: env.CF_VERSION?.tag || env.VERSION || 'manual', deployedAt: env.CF_VERSION?.timestamp || env.DEPLOYED_AT || null, id: env.CF_VERSION?.id ?? null }, 200, { 'cache-control': 'no-store' });
   if (p === '/v1/health' && req.method === 'GET') {
     const w = await env.DB.prepare('SELECT name,last_seen,busy_job,note FROM workers WHERE last_seen > ? ORDER BY last_seen DESC').bind(now - 90_000).all();
     const q = await env.DB.prepare("SELECT COUNT(*) n FROM jobs WHERE status='queued'").first();
