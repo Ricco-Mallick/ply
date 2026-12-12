@@ -138,11 +138,15 @@ def build_parser() -> argparse.ArgumentParser:
                    help="do not go back to the video where frames failed to register (plypipe.refill)")
     g.add_argument("--refill-rounds", type=int, default=3,
                    help="refill rounds: each cuts the gaps again at 2x, 4x, 8x the kept rate and solves them into the model")
-    g.add_argument("--refill-max-min", type=float, default=30, help="refill stops starting rounds after this many minutes")
+    g.add_argument("--refill-max-min", type=float, default=30,
+                   help="time limit for all of refill (cutting, people masks and solving), checked inside each round "
+                        "and kept across a paused run; 0 skips refill")
     g.add_argument("--no-mapper-fallback", action="store_true",
                    help="keep the global solve even when its camera path jumps or it drops views")
-    g.add_argument("--camera-model", choices=["SIMPLE_RADIAL", "RADIAL", "OPENCV", "OPENCV_FISHEYE"], default="SIMPLE_RADIAL",
-                   help="lens model for SfM: OPENCV for wide action cams (DJI, GoPro), OPENCV_FISHEYE beyond ~150 deg")
+    # no argparse default, as with --mapper: the frames stage reads the camera off the clips (plypipe.lens)
+    g.add_argument("--camera-model", choices=["SIMPLE_RADIAL", "RADIAL", "OPENCV", "OPENCV_FISHEYE"],
+                   help="lens model for SfM. Default: OPENCV when the clips come from a wide action camera (DJI, GoPro: "
+                        "read from the file's tags, else its name), SIMPLE_RADIAL otherwise. OPENCV_FISHEYE beyond ~150 deg")
     g.add_argument("--exhaustive-max", type=int, default=250, help="auto: exhaustive up to this many frames")
     g.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
     r.add_argument("--no-growth", action="store_true",
