@@ -417,6 +417,7 @@ def run_stage(ctx: Ctx) -> dict:
     update_scene(ctx, {"splat": {"file": "scene.spz", "lite": "scene_lite.spz", "format": "spz"}})
     walk_grid = _dense_occupancy(ctx, cleaned, holdout, aa) if ctx.opt("dense_occupancy") else None
     layout = _dense_layout(ctx) if walk_grid else None
+    floor_vote = _floor_vote(ctx, cleaned) if ctx.opt("floor_vote", False) else None
     top = _topview(ctx, cleaned if cleaned.exists() else full)
     held = _heldout(ctx, holdout)
     return {"spz": full.name, "spzMB": round(full.stat().st_size / 2**20, 2), "lite": lite.name, "liteMB": round(lite.stat().st_size / 2**20, 2),
@@ -428,7 +429,8 @@ def run_stage(ctx: Ctx) -> dict:
             **({"roomCrop": room_crop} if room_crop else {}),
             "shRestore": sh, **({"shippedEval": shipped} if shipped else {}),
             **({"cleanupChoice": choice} if choice else {}), **({"topview": top} if top else {}), **({"heldOut": held} if held else {}), **({"floorFill": filled} if filled else {}),
-            **({"denseOccupancy": walk_grid} if walk_grid else {}), **({"denseLayout": layout} if layout else {})}
+            **({"denseOccupancy": walk_grid} if walk_grid else {}), **({"denseLayout": layout} if layout else {}),
+            **({"floorVote": floor_vote} if floor_vote else {})}
 
 
 def _dense_occupancy(ctx: Ctx, ply: Path, holdout: int, aa: bool) -> dict:
@@ -453,6 +455,23 @@ def _dense_occupancy(ctx: Ctx, ply: Path, holdout: int, aa: bool) -> dict:
                      f"walkable, {out['walk']['standableM2']} m2 to stand on ({out['sparseWalk']['standableM2']} m2 on the sparse grid)")
     else:
         ctx.log.emit("export", "warn", f"walking grid from depth not used: {out['why']}")
+    return {**out, "seconds": round(time.time() - t0, 1)}
+
+
+def _floor_vote(ctx: Ctx, ply: Path) -> dict:
+    """--floor-vote: unknown cells of the walking grid that the footage shows as floor become free (plypipe.floorvote),
+    after the grid from depth. Whatever goes wrong in it, the grid stays as it was."""
+    t0 = time.time()
+    try:
+        from plypipe import floorvote
+        out = floorvote.run(ctx, ply if ply.exists() else None)
+    except Exception as e:
+        out = {"used": False, "why": f"failed: {str(e)[-160:]}"}
+    if out.get("used"):
+        ctx.log.emit("export", "progress", f"floor vote: {out['freed']} unknown cells seen as floor freed from {out['views']} views "
+                     f"({out['keptByColumn']} kept back by points above them), capture positions {out['walk']['cameras'] or 0:.0%} walkable")
+    else:
+        ctx.log.emit("export", "warn", f"floor vote not used: {out.get('why')}")
     return {**out, "seconds": round(time.time() - t0, 1)}
 
 

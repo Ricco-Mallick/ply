@@ -251,6 +251,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "on the chapel it found 12 walls where the sparse shell has 6 and none has been checked (2026-11-13)")
     g.add_argument("--no-dense-layout", dest="dense_layout", action="store_false",
                    help="export: keep the layout measured from the camera solve's sparse points (the default)")
+    g.add_argument("--floor-vote", dest="floor_vote", action="store_true", default=False,
+                   help="export: free the walking grid's unknown cells that the footage shows as floor (plypipe.floorvote): SAM 3 "
+                        "'floor' masks on every 3rd training view, each floor pixel cast onto the fitted floor plane, kept where "
+                        "nothing stands in front of it (rendered depth, else the points) and seen by 3 views from 2 directions with "
+                        "no point above the cell. Never blocks a cell or frees a blocked one. Opt-in until it is run on a real capture "
+                        "(needs a GPU for SAM 3; about 0.35 s a view on an L40S, estimated)")
     g.add_argument("--mesh", choices=["colmap", "tsdf"], default="colmap",
                    help="colmap (default): the mesh stage's COLMAP patch-match stereo and Poisson, mesh.ply. tsdf: export fuses the depth of its dense "
                         "pass into mesh.glb (about 300k triangles, vertex colours) and collision.glb (about 20k); needs a GPU and the dense pass. "
