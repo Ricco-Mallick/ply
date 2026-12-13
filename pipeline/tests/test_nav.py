@@ -66,11 +66,14 @@ def test_the_plain_partition_is_blocked_along_its_whole_length(rooms):
 
 def test_the_sparse_grid_knows_nothing_of_that_partition():
     """The camera solve has no point on a plain wall: no cell of it is blocked, and with a floor as plain the grid is
-    the walked corridor, too narrow for the walker."""
+    the walked corridor: wide enough for the walker all along the walk (WALKED_RADIUS), no wider. At 0.2 m it was
+    too narrow for the walker at 1 position in 16."""
     centers, _ = nav_walk()
     grid, meta = occupancy.grid_from_model(nav_model(floor_points=200))
     walk = walkcheck.check(grid, meta, centers[0, [0, 2]], centers[:, [0, 2]])
-    assert not walk["pass"] and walk["standableM2"] < 3
+    assert walk["cameras"] == 1.0 and walk["standableM2"] < 8
+    old = walkcheck.check(*occupancy.grid_from_model(nav_model(floor_points=200), path_radius=0.2), centers[0, [0, 2]], centers[:, [0, 2]])
+    assert old["cameras"] < 1.0 and old["standableM2"] < 3
     wall = [grid[occupancy.world_to_cell(meta, np.mean(NAV_PARTITION), z)] for z in np.arange(0.3, NAV_ROOMS[1] - 0.25, 0.1)]
     assert BLOCKED not in wall
 
@@ -105,7 +108,7 @@ def test_a_table_is_blocked(rooms):
 
 def test_cells_seen_by_fewer_than_three_views_stay_unknown(rooms):
     centers, _, grid, _, votes = rooms
-    walked, _ = occupancy.walked_corridor(centers, LO, CELL, SHAPE, 0.2)
+    walked, _ = occupancy.walked_corridor(centers, LO, CELL, SHAPE, occupancy.WALKED_RADIUS)
     few = (votes["free"] < 3) & (votes["blocked"] < 3) & ~walked
     assert few.sum() > 1000 and (grid[few & (votes["blocked"] > 0)] == UNKNOWN).all()
     assert (grid[few] == FREE).sum() <= 60                                      # only holes ringed by free floor are filled, and
@@ -170,7 +173,7 @@ def test_the_sparse_grid_fills_only_what_the_depth_left_undecided_and_keeps_its_
     sparse[inside] = BLOCKED
     merged, mmeta = occupancy.grid_from_depth(iter(scans), centers, LO, SHAPE, max_rays=RAYS, sparse=sparse)
     fine = cv2.resize(sparse, (SHAPE[1], SHAPE[0]), interpolation=cv2.INTER_NEAREST)
-    walked, _ = occupancy.walked_corridor(centers, LO, CELL, SHAPE, 0.2)
+    walked, _ = occupancy.walked_corridor(centers, LO, CELL, SHAPE, occupancy.WALKED_RADIUS)
     assert (merged[(grid == BLOCKED)] == BLOCKED).all() and standable_in_partition(merged, mmeta) == 0
     kept = (fine == BLOCKED) & ~walked                                          # the walk wins where it crosses the post
     assert kept.sum() >= 1 and (merged[kept] == BLOCKED).all() and mmeta["depth"]["sparseBlocked"] > 0
@@ -209,13 +212,13 @@ def ray_cast(ply, views, antialiased=True):
 def test_export_swaps_in_the_grid_from_depth_when_it_walks_at_least_as_well(tmp_path, monkeypatch):
     ctx = job(tmp_path, floor_points=200)                                       # a plain floor: the sparse grid is a corridor
     sparse = json.loads((tmp_path / "occupancy.json").read_text())
-    assert sparse["source"] == "sparse" and not sparse["walk"]["pass"]
+    assert sparse["source"] == "sparse" and sparse["walk"]["standableM2"] < 8
     monkeypatch.setattr(dense, "render_views", ray_cast)
     rep = export._dense_occupancy(ctx, tmp_path / "scene_clean.ply", 30, True)
     meta = json.loads((tmp_path / "occupancy.json").read_text())
     grid = cv2.imread(str(tmp_path / "occupancy.png"), cv2.IMREAD_GRAYSCALE)
     assert rep["used"] == "depth" and rep["walk"] == meta["walk"] and rep["sparseWalk"] == sparse["walk"] and rep["seconds"] >= 0
-    assert meta["source"] == "depth" and meta["walk"]["pass"] and meta["walk"]["standableM2"] > 10 * sparse["walk"]["standableM2"]
+    assert meta["source"] == "depth" and meta["walk"]["pass"] and meta["walk"]["standableM2"] > 2 * sparse["walk"]["standableM2"]
     assert rep["views"] == meta["depth"]["views"] == len(dense.training_views(ctx.data_dir, 30))
     assert grid.shape == (meta["height"], meta["width"]) == (2 * sparse["height"], 2 * sparse["width"]) and meta["origin"] == sparse["origin"]
     assert set(sparse) <= set(meta)                                             # nothing a reader of the old file looks for is gone

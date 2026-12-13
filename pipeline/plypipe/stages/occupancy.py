@@ -10,10 +10,18 @@ From the aligned sparse model (scene frame, metres):
     unknown  = everything else, including free cells not connected to the walked corridor; small unknown holes
                enclosed by free cells are filled
 
-The walked corridor, `path_radius` (0.2 m, about half a person's width) either side of the camera path, wins over
-blocked: the person fitted there, and the viewer's walker is 0.44 m wide, so the old one-cell line left it stuck
-behind any stray point or pew end. If the phone was held out over furniture, the corridor opens that strip of it.
-The path is broken where consecutive cameras jump (a new clip starts elsewhere), so a corridor never cuts a wall.
+The walked corridor, `path_radius` (WALKED_RADIUS, 0.3 m) either side of the camera path, wins over blocked: the
+person fitted there, and the viewer's walker is 0.44 m wide, so the old one-cell line left it stuck behind any stray
+point or pew end. It was 0.2 m, which leaves the walker (0.22 m) 3 cm of play on 10 cm cells and 5 mm on 5 cm cells:
+the camera sways more than that about the line the body walks, so on the classroom block (job 6efa) the walker did not
+fit along 131 of 1,443 walked steps, and on its depth grid along 343 and stranded 7 frames in a pocket (2026-12-13,
+docs/EXPERIMENTS.md). At 0.3 m it fits along all of them. If the phone was held out over furniture, the corridor opens
+that strip of it. The path is broken where consecutive cameras jump (a new clip starts elsewhere), so a corridor never
+cuts a wall.
+
+The grid covers every frame (and `margin` round it): the 1-99 % box of the points alone left the first 16 frames of
+6efa outside it, where the viewer blocks everything. A frame more than 3 m outside that box is a stray registration
+and stretches nothing.
 
 Nothing is closed morphologically: a plain wall has no sparse points and no sight lines through it, so it stays
 unknown, which the viewer treats as blocked.
@@ -71,6 +79,7 @@ from plypipe.util import Ctx, update_scene
 
 FREE, BLOCKED, UNKNOWN = 255, 0, 127
 DEPTH_CELL = 0.05
+WALKED_RADIUS = 0.3  # m either side of the camera path that is free whatever the points say (module docstring)
 
 
 def path_segments(cam: np.ndarray, jump_m: float = 0.75, jump_ratio: float = 8.0) -> list[np.ndarray]:
@@ -194,14 +203,23 @@ def _forget_unreached(grid: np.ndarray, walked: np.ndarray) -> None:
 
 
 def build_grid(points: np.ndarray, cam_path: np.ndarray, cell: float = 0.1, band: tuple[float, float] = (0.2, 1.8),
-               floor_band: float = 0.08, min_pts: int = 2, path_radius: float = 0.2, margin: float = 0.5,
+               floor_band: float = 0.08, min_pts: int = 2, path_radius: float = WALKED_RADIUS, margin: float = 0.5,
                rays: tuple[np.ndarray, np.ndarray] | None = None, ray_below: float = 0.6, min_rays: int = 3,
-               hole_m2: float = 0.5) -> tuple[np.ndarray, dict]:
+               hole_m2: float = 0.5, cover_cams: float = 3.0) -> tuple[np.ndarray, dict]:
     pts = np.asarray(points, float)
     cam = np.asarray(cam_path, float).reshape(-1, 3)
     xz = np.concatenate([pts[:, [0, 2]], cam[:, [0, 2]]]) if cam.size else pts[:, [0, 2]]
-    lo = np.percentile(xz, 1, axis=0) - margin
-    hi = np.percentile(xz, 99, axis=0) + margin
+    lo = np.percentile(xz, 1, axis=0)
+    hi = np.percentile(xz, 99, axis=0)
+    if cam.size and cover_cams > 0:
+        # every place someone stood is inside the grid: the 1-99 % box of the points left the first 16 frames of the
+        # classroom block (job 6efa) outside it, where the viewer blocks everything. A frame more than `cover_cams` m
+        # outside the box is a stray registration and stretches nothing.
+        c = cam[:, [0, 2]]
+        near = np.all((c > lo - cover_cams) & (c < hi + cover_cams), axis=1)
+        if near.any():
+            lo, hi = np.minimum(lo, c[near].min(axis=0)), np.maximum(hi, c[near].max(axis=0))
+    lo, hi = lo - margin, hi + margin
     W = int(np.ceil((hi[0] - lo[0]) / cell))
     H = int(np.ceil((hi[1] - lo[1]) / cell))
     if W * H > 4_000_000:
@@ -296,7 +314,7 @@ def depth_votes(views, lo: np.ndarray, cell: float, shape: tuple[int, int], band
 
 
 def grid_from_depth(views, cam_path: np.ndarray, lo: np.ndarray, shape: tuple[int, int], cell: float = DEPTH_CELL,
-                    band: tuple[float, float] = (0.2, 1.8), min_views: int = 3, path_radius: float = 0.2, hole_m2: float = 0.25,
+                    band: tuple[float, float] = (0.2, 1.8), min_views: int = 3, path_radius: float = WALKED_RADIUS, hole_m2: float = 0.25,
                     max_range: float = 12.0, max_rays: int = 20_000, sparse: np.ndarray | None = None) -> tuple[np.ndarray, dict]:
     """The grid from the views' confirmed depth points (module docstring), over the area that starts at `lo` (x, z)
     with `shape` cells. `views` yields (camera centre, points) and is read once; `cam_path` is every capture position.
@@ -437,20 +455,22 @@ def world_to_cell(meta: dict, x: float, z: float) -> tuple[int, int]:
             int(np.floor((x - meta["origin"][0]) / meta["cellSize"])))
 
 
-def grid_from_model(model: colmap_txt.Model, cell: float = 0.1, max_reproj_px: float = 2.0) -> tuple[np.ndarray, dict]:
+def grid_from_model(model: colmap_txt.Model, cell: float = 0.1, max_reproj_px: float = 2.0,
+                    path_radius: float = WALKED_RADIUS) -> tuple[np.ndarray, dict]:
     good = (model.track_len >= 3) & (model.error < max_reproj_px)
     if good.sum() < 200:
         good = np.ones(model.num_points, bool)
     centers, _, _ = model.cameras()
     low = good & (model.xyz[:, 1] > -0.1) & (model.xyz[:, 1] < 0.6)  # only low points can carve (seen_free)
-    return build_grid(model.xyz[good], centers, cell=cell, rays=observations(model, low))
+    return build_grid(model.xyz[good], centers, cell=cell, rays=observations(model, low), path_radius=path_radius)
 
 
 def _sparse_grid(ctx: Ctx) -> tuple[np.ndarray, dict, np.ndarray, tuple[float, float]]:
     """The grid from the sparse model with its walk check, every capture position, and where the viewer starts (x, z)."""
     model = colmap_txt.read_model(ctx.data_dir / "sparse" / "0")
     grid, meta = grid_from_model(model, cell=float(ctx.opt("cell", 0.1)),
-                                 max_reproj_px=float(ctx.opt("max_reproj_px", 2.0)))
+                                 max_reproj_px=float(ctx.opt("max_reproj_px", 2.0)),
+                                 path_radius=float(ctx.opt("walked_radius", WALKED_RADIUS)))
     scene_p = ctx.out / "scene.json"
     scene = json.loads(scene_p.read_text()) if scene_p.exists() else {}
     centers, _, _ = model.cameras()
@@ -577,7 +597,8 @@ def from_depth(ctx: Ctx, ply: Path, holdout: int = 30, antialiased: bool = True,
                 fusion.add(p)
             yield p.center, p.points
 
-    grid, meta = grid_from_depth(scans(), centers, np.array(sparse_meta["origin"]), shape, sparse=sparse)
+    grid, meta = grid_from_depth(scans(), centers, np.array(sparse_meta["origin"]), shape, sparse=sparse,
+                                 path_radius=float(ctx.opt("walked_radius", WALKED_RADIUS)))
     meta["walk"] = now = walkcheck.check(grid, meta, spawn, centers[:, [0, 2]])
     meta["depth"].update(pixels=pixels, points=cloud.save(ctx.out / dense.FILE))
     was = sparse_meta["walk"]
