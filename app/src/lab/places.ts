@@ -8,8 +8,9 @@ import type { OccupancyGrid } from '../walk/scene';
 export type Category = 'Furniture' | 'Storage' | 'Exits' | 'Things';
 export interface Place {
   id: string; name: string; cat: Category; p: [number, number, number];
-  /** AI detection: class, confidence, half-size of the box around it */
-  ai?: { cls: string; conf: number; half: [number, number, number] };
+  /** AI detection: class, confidence, half-size of the box around it, and the box's turn about +y in radians (labels v2
+      writes it only for furniture standing askew; boxes along the scene's axes have none) */
+  ai?: { cls: string; conf: number; half: [number, number, number]; yaw?: number };
   pinned?: boolean;
   /** the place's info card: a note, an http(s) link, a small photo of the spot (JPEG data URL) */
   info?: PlaceInfo;
