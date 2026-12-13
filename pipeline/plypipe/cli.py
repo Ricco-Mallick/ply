@@ -102,8 +102,15 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--long-side", type=int, help="working resolution (default: planned from the clips; 1600 for photos)")
     g = r.add_argument_group("label")
     g.add_argument("--no-labels", action="store_true", help="skip the SAM 3 object labelling")
-    g.add_argument("--label-frames", type=int, default=120, help="frames SAM 3 looks at (spread over the capture)")
+    g.add_argument("--label-frames", type=int, help="frames SAM 3 looks at: every k-th frame up to this many (default 120); "
+                                                     "with --label-v2 the most it may look at (default 800)")
     g.add_argument("--label-threshold", type=float, default=0.5)
+    g.add_argument("--label-v2", action="store_true",
+                   help="labels v2 (plypipe.labels): frames chosen for coverage within --label-budget, prompts batched, parts "
+                        "merged into one object with one name, boxes re-lifted on the trained splat's depth in export")
+    g.add_argument("--label-budget", type=float, help="--label-v2: seconds of SAM 3 (default 600; an L40S does ~450 frames in that)")
+    g.add_argument("--label-prompts", help="--label-v2: auto (default: drop prompts that found nothing in the first 24 frames), "
+                                           "all, or a comma-separated list (\"door,window,blackboard,bench\")")
     g = r.add_argument_group("laser scan of the same space (route 8c, see plypipe.scan)")
     g.add_argument("--scan", help="the scan's points (.npz from scripts/lidar/inspect_e57.py, or a coloured .ply), a path or hf:<key>: "
                                   "the video is registered onto it, trained against its depth and started from its points")
