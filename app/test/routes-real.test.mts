@@ -8,6 +8,8 @@
    capture order and wherever two passes come within 0.3 m). With routes tried widest clearance first, 13 of these 300
    pairs on each grid went over 1.2 times, the worst 4.9 times (1.1 m apart, routed 5.5 m round), and routes started
    up to 3 m from the visitor (2026-12-13, docs/EXPERIMENTS.md).
+   The "-rebuilt" fixtures are the same twins' grids as feat/occupancy-v2 builds them (the walked corridor 0.3 m either
+   side, the grid over every frame; c70's simulated on its published depth grid): no frame is stranded on them.
    Run: node --experimental-strip-types test/routes-real.test.mts */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -20,11 +22,11 @@ let fail = 0; const check = (name: string, ok: boolean) => { console.log(ok ? 'o
 type P = [number, number];
 const d2 = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-for (const stem of ['classroom-6efa', 'classroom-c70-depth']) {
+for (const stem of ['classroom-6efa', 'classroom-c70-depth', 'classroom-6efa-rebuilt', 'classroom-c70-depth-rebuilt']) {
   const F = JSON.parse(readFileSync(new URL(`./fixtures/${stem}.json`, import.meta.url), 'utf8'));
   const raw = gunzipSync(readFileSync(new URL(`./fixtures/${stem}.bin.gz`, import.meta.url)));
   const tag = `(${stem}, ${F.cell * 100} cm cells)`;
-  check(`the fixture is the grid the twin published: ${raw.length} bytes, SHA-256 ${F.sha256.slice(0, 12)} ${tag}`,
+  check(`the fixture is the grid it was written from (${stem.endsWith('-rebuilt') ? 'rebuilt' : 'as the twin published it'}): ${raw.length} bytes, SHA-256 ${F.sha256.slice(0, 12)} ${tag}`,
     raw.length === F.width * F.height && createHash('sha256').update(raw).digest('hex') === F.sha256);
   const data = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) data[i] = raw[i] < 128 ? 1 : 0;
   const G: Grid = { data, meta: { origin: F.origin, cell: F.cell, width: F.width, height: F.height } }, O = F.origin;
@@ -57,6 +59,7 @@ for (const stem of ['classroom-6efa', 'classroom-c70-depth']) {
   // (someone stood there), and no route can start or end there. plypipe.gridreview lists them for a person to clear.
   const area = (p: P) => { const a = nav.nearestFree(p[0], p[1], least); return a ? nav.compCells[nav.comp[a[1] * nav.w + a[0]]] * F.cell ** 2 : 0; };
   const stranded = new Set(fr.map((p, i) => area(p) < 3 ? i : -1).filter(i => i >= 0));
+  if (stem.endsWith('-rebuilt')) check(`no frame stranded in a pocket (${stranded.size}) ${tag}`, stranded.size === 0);
 
   let seed = 11; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
   const pairs: [number, number][] = []; while (pairs.length < 300) { const i = Math.floor(rnd() * n), j = Math.floor(rnd() * n); if (d2(fr[i], fr[j]) >= 1) pairs.push([i, j]); }

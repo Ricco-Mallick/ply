@@ -690,7 +690,11 @@ joined in capture order, cut at jumps, and wherever two passes come within 0.3 m
 | Same, grid covering every frame only | 131 / 0 / 0 / 0 | 364 / 0 / 10 / 3 (simulated) |
 | Same, and the walked corridor 0.3 m, was 0.2 m (both: 1c52bd1) | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 (simulated) |
 | Standable area, shipped -> both fixes | 61.5 -> 73.4 m2 | 44.6 -> 58.0 m2 (simulated) |
-| Places on a shell wall the walker fits through, shipped -> both fixes | 2 -> 2 (both where the walk itself crosses the shell, which found no doors) | 2 -> 3 (the same two; one splits) |
+| Openings in shell walls the walker fits through, shipped -> both fixes | 2 -> 2 (both where the walk itself crosses the shell, which found no doors) | 2 -> 3 (the same two; one splits) |
+
+Routes on the rebuilt grids (`app/test/routes-real.test.mts`, fixtures `classroom-*-rebuilt`, the new planner): 300 of
+300 frame pairs routed on each (no frame stranded), 0 over 1.2x, worst 1.11x (6efa) and 1.07x (c70), no route point
+closer to a non-free cell than the walker's radius less 2 cm, places reached 283/283 and 288/288, slowest 19 and 40 ms.
 
 The rebuilt 6efa grid is the committed code on the solve moved by scene.json's transform; with the old settings it
 reproduces the shipped occupancy.png pixel for pixel. The c70 rows stretch the published depth grid to every frame and
