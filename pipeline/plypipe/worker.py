@@ -480,14 +480,27 @@ def save_checkpoint(api, jid: str, out: Path, root: Path, args: list[str], after
     tar.unlink(missing_ok=True)
 
 
-def _ckpt_key(args: list[str]) -> list[str]:
+# the labelling flags (value-taking: 1, switches: 0) change nothing before the label stage, so a checkpoint made
+# before it is reused when only they differ: re-labelling a twin with --label-v2 must not redo a 2.6-hour camera solve
+LABEL_FLAGS = {"--label-frames": 1, "--label-threshold": 1, "--label-budget": 1, "--label-prompts": 1,
+               "--label-v2": 0, "--no-labels": 0}
+BEFORE_LABEL = ("frames", "sfm", "align", "occupancy")
+
+
+def _ckpt_key(args: list[str], after: str | None = None) -> list[str]:
     """Settings that must match for a checkpoint to be reusable. --force/--from only decide where to start, so a
-    resumed run can force a later stage (e.g. redo align) and still reuse an earlier checkpoint."""
+    resumed run can force a later stage (e.g. redo align) and still reuse an earlier checkpoint. A checkpoint made
+    before the label stage (after in BEFORE_LABEL) also ignores the labelling flags."""
     skip = {"--force", "--from", "--only", "--until"}  # --until only decides where a run stops: a coverage run's checkpoint carries on into training
+    label = after in BEFORE_LABEL
     out, i = [], 0
     while i < len(args):
         if args[i] in skip:
             i += 2
+            continue
+        name = args[i].split("=", 1)[0]
+        if label and name in LABEL_FLAGS:
+            i += 1 if "=" in args[i] else 1 + LABEL_FLAGS[name]
             continue
         out.append(args[i])
         i += 1
@@ -501,7 +514,8 @@ def load_checkpoint(api, jid: str, out: Path, root: Path, args: list[str]) -> st
         api.download(f"scenes/{jid}/checkpoint.tar", tar)
         with tarfile.open(tar) as tf:
             meta = json.load(tf.extractfile("ckpt.json"))
-            if _ckpt_key(meta.get("args") or []) != _ckpt_key(args):
+            after = meta.get("after")
+            if _ckpt_key(meta.get("args") or [], after) != _ckpt_key(args, after):
                 return None
             out.mkdir(parents=True, exist_ok=True)
             tf.extractall(out, filter="data")

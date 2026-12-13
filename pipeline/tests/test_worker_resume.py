@@ -85,6 +85,32 @@ def test_checkpoint_from_other_settings_is_ignored(tmp_path, monkeypatch):
     assert store.posts[-1]["status"] == "review" and store.clip_downloads == 2   # started over
 
 
+def test_label_flags_keep_a_checkpoint_made_before_labelling(tmp_path, monkeypatch):
+    """Re-labelling with --label-v2 reuses the camera solve; a checkpoint made after labelling (here: after train)
+    is not reused, since its places came from the old settings."""
+    setup(tmp_path, monkeypatch)
+    store = Store()
+    monkeypatch.setenv("FAKE_CRASH_AT", "train")                    # last checkpoint: after occupancy
+    worker.run_job(store, job(), tmp_path / "w1", [])
+    monkeypatch.delenv("FAKE_CRASH_AT")
+    worker.run_job(store, job(("--preset", "quick", "--label-v2", "--label-budget", "300")), tmp_path / "w2", [])
+    assert store.posts[-1]["status"] == "review" and store.clip_downloads == 1   # resumed
+
+    store = Store()
+    monkeypatch.setenv("FAKE_CRASH_AT", "export")                   # last checkpoint: after train
+    worker.run_job(store, job(), tmp_path / "w3", [])
+    monkeypatch.delenv("FAKE_CRASH_AT")
+    worker.run_job(store, job(("--preset", "quick", "--label-v2")), tmp_path / "w4", [])
+    assert store.posts[-1]["status"] == "review" and store.clip_downloads == 2   # started over
+
+
+def test_ckpt_key_drops_label_flags_only_before_labelling():
+    a = ["--preset", "high", "--label-frames", "300", "--label-v2", "--label-prompts=door,window", "--no-labels"]
+    assert worker._ckpt_key(a, "sfm") == ["--preset", "high"]
+    assert worker._ckpt_key(a, "train") == a
+    assert worker._ckpt_key(a) == a
+
+
 def test_stage_over_its_limit_is_stopped(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch)
     store = Store()

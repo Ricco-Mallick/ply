@@ -167,7 +167,7 @@ export class Overlay {
       this.tint = new SplatEdit({ rgbaBlendMode: SplatEditRgbaBlendMode.ADD_RGBA, softEdge: .06 });
       for (const p of found) {
         const sdf = new SplatEditSdf({ type: SplatEditSdfType.BOX, color: new THREE.Color(classColor(p.ai!.cls)).multiplyScalar(.42), opacity: 0 });
-        sdf.position.set(...p.p); sdf.scale.set(...p.ai!.half); this.tint.addSdf(sdf);
+        sdf.position.set(...p.p); sdf.scale.set(...p.ai!.half); sdf.rotation.y = p.ai!.yaw ?? 0; this.tint.addSdf(sdf);
       }
       this.engine.splat?.add(this.tint);
     }
@@ -176,7 +176,7 @@ export class Overlay {
       if (style === 'boxes' || (style === 'review' && !accepted.has(p.id))) {
         const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(p.ai!.half[0] * 2, p.ai!.half[1] * 2, p.ai!.half[2] * 2)).attributes.position.array as Float32Array;
         const faint = thick([...edges], col, 1.2, style === 'review' ? .35 : .45), bold = thick(brackets(p.ai!.half), col, 3.2, style === 'review' ? .6 : 1);
-        faint.position.set(...p.p); bold.position.set(...p.p); this.ai.add(faint, bold);
+        faint.position.set(...p.p); bold.position.set(...p.p); faint.rotation.y = bold.rotation.y = p.ai!.yaw ?? 0; this.ai.add(faint, bold);
       }
       if (style !== 'review') {
         const swatch = node('i'); swatch.style.background = classColor(p.ai!.cls);
