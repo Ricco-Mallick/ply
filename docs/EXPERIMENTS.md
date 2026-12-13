@@ -671,3 +671,34 @@ two chapel baselines and against `q1b`, which is the same exposure model at the 
 - **So "full length" is not the lever the plan assumed for this variant.** Doubling the steps moved the model along
   the PSNR/LPIPS trade rather than up it. The combined run's honest result is: publish `q1b` at 15k for fidelity,
   or `p7full` if the sharper look is preferred at a 0.53 dB cost in PSNR.
+
+## Routes and the walking grid on the classroom block (2026-12-13)
+
+No GPU run. The classroom block (job 6efa6bd0, 1,447 frames, two classrooms and a corridor; its grid is the sparse
+grid at 10 cm) and its depth grid (job c70bc338, same capture, 5 cm). Yardstick: the person walked between any two
+frames, so a route between two frame positions must exist and be at most 1.2x the shortest way along the walk (frames
+joined in capture order, cut at jumps, and wherever two passes come within 0.3 m). Grids read with
+`python -m plypipe.gridreview check`; routes with `app/test/routes-real.test.mts` and a 500-pair sweep.
+
+| What | 6efa (sparse, 10 cm) | c70 (depth, 5 cm) |
+|---|---|---|
+| Frame pairs over 1.2x the walk, widest-first tiers (r3) | 13 of 500 (9 over 1.5x); 247->385 routed 20.8 m for a 6.5 m walk | 13 of 500, 1 with no route |
+| Same, one search at the walker's least clearance with a 1.2x soft cost (b963270) | 0 of 500 (routes-real, 300 pairs: worst 1.15x) | 0 of 500 (routes-real: worst 1.08x) |
+| Place routes with no answer, r3 -> b963270 | 42 -> 4 (all 4: a window place outside the grid) | 50 -> 4 |
+| Route time, 1,644 pairs | 12.0 s -> 2.4 s, slowest 57 -> 15 ms | slowest 24 ms |
+| Walked steps the walker does not fit along / frames outside the grid / stranded in a pocket / of ~280 pairs no walker route, as shipped | 156 / 16 / 11 / 2 | 364 / 16 / 10 / 3 |
+| Same, grid covering every frame only | 131 / 0 / 0 / 0 | 364 / 0 / 10 / 3 (simulated) |
+| Same, and the walked corridor 0.3 m, was 0.2 m (both: 1c52bd1) | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 (simulated) |
+| Standable area, shipped -> both fixes | 61.5 -> 73.4 m2 | 44.6 -> 58.0 m2 (simulated) |
+| Places on a shell wall the walker fits through, shipped -> both fixes | 2 -> 2 (both where the walk itself crosses the shell, which found no doors) | 2 -> 3 (the same two; one splits) |
+
+The rebuilt 6efa grid is the committed code on the solve moved by scene.json's transform; with the old settings it
+reproduces the shipped occupancy.png pixel for pixel. The c70 rows stretch the published depth grid to every frame and
+stamp the walked corridor, which is what from_depth does with these settings; not a rerun.
+
+Not changed by these: the depth grid's acceptance rule only compares capture positions walkable, so it took 44.6 m2
+against the sparse grid's 61.5 m2. Bench aisles in the lower classroom measure 0.40-0.46 m at desk height in the top
+view, under the walker's 0.44 m plus a cell, so they stay shut on any grid. The floor vote (--floor-vote) is not
+measured on a real capture: a colour stand-in for the "floor" mask on the lower classroom's green floor freed 0 cells,
+because every unknown cell seen there by 3 views is under a bench (points above it) and the textured floor was already
+free from the solve's own points. It is for plain floors the solve has no points on.
