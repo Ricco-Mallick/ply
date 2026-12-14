@@ -35,6 +35,11 @@ BASE = ["--preset", "high", "--iterations", "15000", "--cap-max", "2000000", "--
 # Dr Johnson is 260 solved photos at 1332 px. The 600k cap binds as the chapel's 2M does (the plan's own budget for this
 # set is 1.47M), every 8th view is held out as the 3DGS paper scores it (33 views), and the block is 10 photos in a row.
 SMALL = ["--preset", "high", "--iterations", "15000", "--cap-max", "600000", "--holdout", "8", "--holdout-block", "10"]
+# The classroom block (job 6efa6bd0, test C: 1,447 DJI frames, two classrooms and a corridor) as it was trained: 20k steps,
+# 2M cap, the bilateral grid with one affine map per photo, scale-aware MCMC, every 30th frame held out (no block, so the
+# published test C model, trained on Kaggle with these settings, is scored on the same held-out views as a new run).
+CLASSROOM = ["--preset", "high", "--iterations", "20000", "--bilateral-grid", "--exposure-affine", "--scale-mcmc",
+             "--cap-max", "2000000", "--holdout", "30"]
 # What each variant adds to its scenario's baseline ("steps" replaces the baseline's length); "args" is filled in below
 VARIANTS: dict[str, dict] = {
     "smoke": {"add": [], "steps": 300,
@@ -57,6 +62,13 @@ VARIANTS: dict[str, dict] = {
     # arguments. The small twin is under the phone size as trained: its phone file is cut to 240k, the chapel's ratio
     "q6": {"add": ["--lite-finetune", "3000"], "scenario_add": {"drjohnson": ["--lite-max", "240000"]},
            "note": "phone file trained on for 3k steps at its own size after it is cut down; scored against the cut-down one"},
+    # the classroom block (scenario "classroom"). c0 is the published test C model, uploaded to the Volume as c0's trained
+    # folder and scored with --export-from c0, so it is never trained again here
+    "c0": {"add": [], "role": "baseline", "scenarios": ("classroom",), "note": "the published test C model (Kaggle T4, these settings), scored here"},
+    "lf1": {"add": ["--cap-max", "3000000"], "steps": 30000, "scenarios": ("classroom",),
+            "note": "a bigger MCMC budget and a longer schedule (3M cap, 30k steps), as LichtFeld Studio trains large scenes"},
+    "lf2": {"add": ["--cap-max", "3000000", "--opacity-reg", "0.002"], "steps": 30000, "scenarios": ("classroom",),
+            "note": "lf1 with the gentler opacity regulariser that scored best on the chapel (q5b)"},
 }
 
 # Modal list prices per hour, 2026-11. Only L4 and L40S match the CI wheels (sm_89).
@@ -85,6 +97,10 @@ SCENARIOS: dict[str, dict] = {
                "seconds_per_step": SECONDS_PER_STEP, "overhead_min": OVERHEAD_MIN},
     # 6.9 min for 30,000 steps at a 733k cap on an L40S, trained and exported on 4 cores and 16 GiB (docs/BENCHMARK.md,
     # ply_bench). A photo set saved before frames_index.json existed: its block is taken in name order
+    # trained at the chapel's pace per step (the same 2M cap); the estimate adds the grid's slowdown. Test C took 2,960 s on
+    # a Kaggle T4 for its 20k steps
+    "classroom": {"src": "classroom/6efa/job", "base": CLASSROOM, "cpu": CPU, "memory_gib": MEMORY_GIB,
+                  "seconds_per_step": SECONDS_PER_STEP, "overhead_min": OVERHEAD_MIN},
     "drjohnson": {"src": "drjohnson/prep", "base": SMALL, "cpu": 4, "memory_gib": 16, "index": False,
                   "seconds_per_step": {"L40S": 6.9 * 60 / 30_000, "L4": 2 * 6.9 * 60 / 30_000}, "overhead_min": 4},
 }
@@ -147,6 +163,8 @@ def resolve(variant: str, extra: str = "", scenario: str = "chapel") -> dict:
         if extra_args:
             raise ValueError(f"'{variant}' is a table variant: its arguments are fixed. Pick a new name for an ad-hoc run")
         v = VARIANTS[variant]
+        if scenario not in v.get("scenarios", (scenario,)):
+            raise ValueError(f"'{variant}' is a variant of {', '.join(v['scenarios'])} only, not of '{scenario}'")
         return {"name": variant, "args": variant_args(variant, scenario), "source": "table", "role": v.get("role"), "note": v.get("note"),
                 "timeoutMin": v.get("timeout_min")}
     if not extra_args:
@@ -220,7 +238,10 @@ def estimate(args: list[str], gpu: str = "L40S", timeout_min: int | None = None,
     if export_only:
         steps, grid, fold = 0, False, None
     slowdown = AFFINE_SLOWDOWN if affine else GRID_SLOWDOWN
-    paced = steps * (slowdown if grid else 1) + max(fold or 0, 0) + tune
+    # a bigger budget than the scenario's own trains at most that much slower per step (more splats to draw and step)
+    base_cap, cap = _int_option(s["base"], "--cap-max"), _int_option(args, "--cap-max")
+    budget = cap / base_cap if base_cap and cap and cap > base_cap else 1.0
+    paced = steps * (slowdown if grid else 1) * budget + max(fold or 0, 0) + tune
     train_min = math.ceil(paced * s["seconds_per_step"][gpu_key(gpu)] / 60)
     # the export's depth pass for the walking grid (on by default) took 4 s on Dr Johnson and 25 s on the chapel (L40S,
     # 2026-11-12): inside the overhead
@@ -260,7 +281,8 @@ def stop_loss_min(job: dict, gpu: dict) -> int:
 
 def default_ceiling_min(gpus: tuple[str, ...], scenario: str = "chapel") -> int:
     """The function's timeout: the stop-loss of the scenario's longest table variant on the slowest GPU allowed."""
-    return max(estimate(variant_args(n, scenario), g, v.get("timeout_min"), scenario)["timeoutMin"] for n, v in VARIANTS.items() for g in gpus)
+    return max(estimate(variant_args(n, scenario), g, v.get("timeout_min"), scenario)["timeoutMin"]
+               for n, v in VARIANTS.items() if scenario in v.get("scenarios", (scenario,)) for g in gpus)
 
 
 def plypipe_command(stage: str, job_dir: str, args: list[str], python: str = "python") -> list[str]:

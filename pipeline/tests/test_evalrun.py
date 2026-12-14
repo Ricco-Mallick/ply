@@ -69,6 +69,8 @@ def test_the_small_scenario_runs_the_same_variants_on_its_own_baseline():
     assert {k for k, v in opts(evalrun.BASE).items() if v != small[k]} == {"cap_max", "holdout", "holdout_block"}
     assert small["cap_max"] == 600_000 and small["holdout"] == 8 and small["holdout_block"] == 10
     for name, v in evalrun.VARIANTS.items():
+        if "scenarios" in v:   # a variant of one twin only (the classroom block's)
+            continue
         ours, chapel = evalrun.resolve(name, scenario="drjohnson")["args"], evalrun.resolve(name)["args"]
         small_only = v.get("scenario_add", {}).get("drjohnson", [])
         assert chapel[len(evalrun.BASE):] == v["add"] and ours[len(evalrun.SMALL):] == v["add"] + small_only, name   # a variant adds the same thing to both
@@ -570,3 +572,20 @@ def test_code_revision_names_the_commit_and_flags_edits(tmp_path):
     (tmp_path / "pipeline" / "plypipe" / "a.py").write_text("x = 2\n")
     dirty = evalrun.code_revision(tmp_path)
     assert dirty["revision"] == clean["revision"] + "+dirty" and dirty["codeHash"] != clean["codeHash"]
+
+
+def test_the_classroom_scenario_scores_test_c_and_prices_a_bigger_budget():
+    base = opts(evalrun.CLASSROOM)
+    assert base["cap_max"] == 2_000_000 and base["holdout"] == 30 and base["iterations"] == 20_000
+    assert "--holdout-block" not in evalrun.CLASSROOM   # test C was trained without the block: its views stay comparable
+    assert evalrun.resolve("c0", scenario="classroom")["args"] == evalrun.CLASSROOM
+    for name in ("c0", "lf1", "lf2"):
+        with pytest.raises(ValueError, match="classroom only"):
+            evalrun.resolve(name, scenario="chapel")
+    lf1 = opts(evalrun.variant_args("lf1", "classroom"))
+    assert lf1["cap_max"] == 3_000_000 and lf1["iterations"] == 30_000   # the later --cap-max wins
+    same = evalrun.estimate(evalrun.variant_args("c0", "classroom"), "L40S", scenario="classroom")
+    more = evalrun.estimate(evalrun.variant_args("c0", "classroom")[:] + ["--cap-max", "3000000"], "L40S", scenario="classroom")
+    assert more["trainMin"] >= 1.5 * same["trainMin"] - 1   # 1.5x the splats, at least 1.5x the per-step time
+    # the classroom's variants do not lengthen the other scenarios' function timeout
+    assert evalrun.default_ceiling_min(("L40S",)) == 47
