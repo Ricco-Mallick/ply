@@ -44,12 +44,12 @@ import modal
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.append(str(HERE.parent))  # the checkout, before importing anything from it
-from plypipe.paths import import_root  # noqa: E402
-
-for root in (HERE.parent, Path("/root/pipeline")):  # a checkout; the container's mounted copy. Appended: pipeline/modal must not shadow `modal`
-    if import_root(root):  # is_dir() raises PermissionError on an unreadable /root instead of returning False
-        sys.path.append(str(root))
+# plypipe from a checkout (pipeline/, next to this folder) or from the container's mounted copy (/root/pipeline: here
+# HERE.parent is /). Both go on the path before anything imports plypipe, unchecked: the import system skips a folder
+# that is missing or unreadable, where Path.is_dir() on an unreadable /root raises. Appended: pipeline/modal must not
+# shadow `modal`.
+for root in (HERE.parent, Path("/root/pipeline")):
+    sys.path.append(str(root))
 from ply_modal import image as worker_image  # noqa: E402
 from plypipe import evalrun  # noqa: E402
 
