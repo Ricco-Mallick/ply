@@ -27,6 +27,7 @@ export default defineConfig({
         lab: resolve(__dirname, 'lab.html'),
         library: resolve(__dirname, 'library.html'),
         'ar-test': resolve(__dirname, 'ar-test.html'),
+        nav: resolve(__dirname, 'nav.html'),
       },
     },
   },
