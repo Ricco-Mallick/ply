@@ -3,6 +3,7 @@ Nothing here reaches the network or Modal."""
 
 import importlib.util
 import json
+import types
 import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
@@ -436,3 +437,37 @@ def test_machines_and_assign_send_the_team_key_and_the_right_bodies():
     assert sent[-1][1:3] == ("/v1/jobs/job-1/assign", {"worker": "pc-lab-ab12", "args": ["--preset", "quick"]})
     plyctl.cmd_machines(api, SimpleNamespace(action="revoke", name="pc-lab-ab12"), said.append)
     assert sent[-1][1] == "/v1/machines/pc-lab-ab12/revoke"
+
+
+def test_places_merge_keeps_peoples_places_and_replaces_the_ai_ones(tmp_path):
+    old = {"places": [{"id": "desk", "name": "My desk", "p": [0, 0, 0]},
+                      {"id": "door", "name": "Door", "p": [1, 0, 0], "pinned": True, "ai": {"cls": "door", "conf": .9}}],
+           "view": {"crop": [1, 2]}}
+    new = {"places": [{"id": "desk", "name": "Desk", "p": [2, 0, 0], "ai": {"cls": "desk", "conf": .8}},
+                      {"id": "board", "name": "Blackboard", "p": [3, 0, 0], "ai": {"cls": "blackboard", "conf": .7}}]}
+    merged = plyctl.merge_places(old["places"], new["places"])
+    assert [p["id"] for p in merged] == ["desk", "desk-2", "board"]
+    assert merged[0]["name"] == "My desk" and "ai" not in merged[0]
+    calls = []
+
+    def send(method, url, data, headers):
+        calls.append((method, url, json.loads(data) if data else None))
+        if method == "GET":
+            return 200, {}, json.dumps(old if "/twin/" in url else new).encode()
+        return 200, {}, json.dumps({"ok": True, "count": 3}).encode()
+
+    api = plyctl.Api("https://api.test", "k", send=send)
+    lines = []
+    a = types.SimpleNamespace(labels="run", twin="twin", dry_run=False, backup_dir=str(tmp_path))
+    assert plyctl.cmd_places_merge(api, a, say=lines.append) == 0
+    put = [c for c in calls if c[0] == "PUT"][0]
+    assert put[1].endswith("/v1/scenes/twin/places") and put[2]["view"] == {"crop": [1, 2]} and len(put[2]["places"]) == 3
+    assert json.loads(next(tmp_path.glob("twin-*.json")).read_text()) == old
+
+    empty = types.SimpleNamespace(labels="run", twin="twin", dry_run=False, backup_dir=str(tmp_path))
+    new = {"places": []}
+    try:
+        plyctl.cmd_places_merge(api, empty, say=lines.append)
+        raise AssertionError("an empty labels run must not empty the twin")
+    except RuntimeError:
+        pass

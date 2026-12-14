@@ -485,14 +485,37 @@ def save_checkpoint(api, jid: str, out: Path, root: Path, args: list[str], after
 LABEL_FLAGS = {"--label-frames": 1, "--label-threshold": 1, "--label-budget": 1, "--label-prompts": 1,
                "--label-v2": 0, "--no-labels": 0}
 BEFORE_LABEL = ("frames", "sfm", "align", "occupancy")
+CKPT_FROM = "--checkpoint-from"
 
 
-def _ckpt_key(args: list[str], after: str | None = None) -> list[str]:
+def checkpoint_source(args: list[str]) -> tuple[list[str], str | None]:
+    """--checkpoint-from <job> belongs to the worker, not to plypipe: a copy of a finished twin (plyctl assign) starts
+    from that job's checkpoint, since a copy has a new id and no checkpoint of its own. Re-labelling a twin then
+    costs the label stage, not a camera solve. Returns the args without it, and the job named."""
+    out, src, i = [], None, 0
+    while i < len(args):
+        name, eq, val = args[i].partition("=")
+        if name == CKPT_FROM:
+            src = val if eq else (args[i + 1] if i + 1 < len(args) else None)
+            i += 1 if eq else 2
+            continue
+        out.append(args[i])
+        i += 1
+    return out, src or None
+
+
+def _until(args: list[str]) -> str | None:
+    i = args.index("--until") if "--until" in args else -1
+    return args[i + 1] if 0 <= i < len(args) - 1 else None
+
+
+def _ckpt_key(args: list[str], after: str | None = None, labels_free: bool = False) -> list[str]:
     """Settings that must match for a checkpoint to be reusable. --force/--from only decide where to start, so a
     resumed run can force a later stage (e.g. redo align) and still reuse an earlier checkpoint. A checkpoint made
-    before the label stage (after in BEFORE_LABEL) also ignores the labelling flags."""
-    skip = {"--force", "--from", "--only", "--until"}  # --until only decides where a run stops: a coverage run's checkpoint carries on into training
-    label = after in BEFORE_LABEL
+    before the label stage (after in BEFORE_LABEL) also ignores the labelling flags, and so does a run that stops at
+    the label stage at the latest (labels_free): the labels are what it changes, and nothing it keeps depends on them."""
+    skip = {"--force", "--from", "--only", "--until", CKPT_FROM}  # --until only decides where a run stops: a coverage run's checkpoint carries on into training
+    label = labels_free or after in BEFORE_LABEL
     out, i = [], 0
     while i < len(args):
         if args[i] in skip:
@@ -507,28 +530,40 @@ def _ckpt_key(args: list[str], after: str | None = None) -> list[str]:
     return out
 
 
-def load_checkpoint(api, jid: str, out: Path, root: Path, args: list[str]) -> str | None:
-    """Restore the last checkpoint if it was made with exactly these settings; returns the stage it covers."""
-    tar = root / "checkpoint.tar"
-    try:
-        api.download(f"scenes/{jid}/checkpoint.tar", tar)
-        with tarfile.open(tar) as tf:
-            meta = json.load(tf.extractfile("ckpt.json"))
-            after = meta.get("after")
-            if _ckpt_key(meta.get("args") or [], after) != _ckpt_key(args, after):
-                return None
-            out.mkdir(parents=True, exist_ok=True)
-            tf.extractall(out, filter="data")
-        (out / "ckpt.json").unlink(missing_ok=True)
-        return meta.get("after")
-    except Exception:  # no checkpoint yet (404) or unreadable: start from scratch
-        return None
-    finally:
-        tar.unlink(missing_ok=True)
+def load_checkpoint(api, jid: str, out: Path, root: Path, args: list[str], source: str | None = None) -> str | None:
+    """Restore the last checkpoint if it was made with exactly these settings; returns the stage it covers. The job's
+    own checkpoint comes first; `source` (--checkpoint-from) is the job whose checkpoint a copy starts from."""
+    free = _until(args) in (*BEFORE_LABEL, "label")
+    for owner in dict.fromkeys(j for j in (jid, source) if j):
+        tar = root / "checkpoint.tar"
+        try:
+            api.download(f"scenes/{owner}/checkpoint.tar", tar)
+            with tarfile.open(tar) as tf:
+                meta = json.load(tf.extractfile("ckpt.json"))
+                after = meta.get("after")
+                if _ckpt_key(meta.get("args") or [], after, free) != _ckpt_key(args, after, free):
+                    print(f"[worker] checkpoint of {owner} was made with other settings: not used", flush=True)
+                    continue
+                out.mkdir(parents=True, exist_ok=True)
+                tf.extractall(out, filter="data")
+            (out / "ckpt.json").unlink(missing_ok=True)
+            if owner != jid:
+                print(f"[worker] {jid}: starting from the checkpoint of {owner} (after {after})", flush=True)
+            return after
+        except Exception:  # no checkpoint yet (404) or unreadable: try the next, else start from scratch
+            continue
+        finally:
+            tar.unlink(missing_ok=True)
+    return None
 
 
 def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
     jid = job["id"]
+    args_, ckpt_from = checkpoint_source(job["args"])
+    job = {**job, "args": args_}  # plypipe never sees --checkpoint-from; the checkpoints this job saves are its own
+    # a copy that only re-labels from another job's checkpoint saves none: its source keeps the solve, and two
+    # 1.5 GB uploads would cost more GPU minutes than they could ever save
+    relabel = bool(ckpt_from) and _until(job["args"]) == "label"
     root = work / jid
     inp, out = root / "input", root / "out"
     root.mkdir(parents=True, exist_ok=True)
@@ -588,7 +623,7 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
             # matched but not solved (the solver died) or failed there: solve on this box rather than loop
         else:
             back = False
-        resumed = "sfm" if back else load_checkpoint(api, jid, out, root, job["args"])
+        resumed = "sfm" if back else load_checkpoint(api, jid, out, root, job["args"], ckpt_from)
         if resumed and resumed != "train":
             got = download_restore(api, jid, out)
             if got:
@@ -735,7 +770,7 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
                         if ev.get("event") == "done":
                             state["frac"] = 1.0
                             live.stage_done(st)
-                            if st in CHECKPOINT_AFTER and not rehearsal:
+                            if st in CHECKPOINT_AFTER and not rehearsal and not relabel:
                                 # in the background: a slow upload must never stall reading the pipeline's output
                                 # (a 600 MB checkpoint once blocked this loop and the stage watchdog killed the job)
                                 def ckpt(stage=st):
@@ -806,7 +841,7 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
                 except Exception as e:
                     print(f"[worker] restore point on stop: {e}", flush=True)
                 try:
-                    if not rehearsal and checkpoint_size(out) <= ckpt_limit_mb(out) * 2**20:
+                    if not rehearsal and not relabel and checkpoint_size(out) <= ckpt_limit_mb(out) * 2**20:
                         finished = [st for st in ORDER if (out / ".done" / f"{st}.json").exists()]
                         if finished:  # named after the last stage that finished: training itself continues from the restore point
                             save_checkpoint(api, jid, out, root, job["args"], finished[-1])
@@ -927,6 +962,23 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
             report = json.loads((out / "report.json").read_text()) if (out / "report.json").exists() else {}
             state["alive"] = False
             post(status="done", stage=until, progress=1, message="coverage preview ready", result={"preview": True, "base": f"/v1/scenes/{jid}/", "files": files, "report": report})
+            return
+        if until == "label":  # a labels run (a copy started from a twin's checkpoint): the places, not a model
+            state["msg"] = "publishing labels"
+            files = {}
+            for name in ("places.json", "label_detections.jsonl.gz", "report.json"):
+                fp = out / name
+                if fp.is_file():
+                    api.upload(f"scenes/{jid}/{name}", fp, CTYPE.get(fp.suffix, "application/gzip"))
+                    files[name] = fp.stat().st_size
+            report = json.loads((out / "report.json").read_text()) if (out / "report.json").exists() else {}
+            try:
+                n = len(json.loads((out / "places.json").read_text()).get("places", []))
+            except Exception:
+                n = 0
+            state["alive"] = False
+            post(status="done", stage="label", progress=1, message=f"labels ready: {n} places",
+                 result={"labels": True, "base": f"/v1/scenes/{jid}/", "files": files, "report": report})
             return
         state["msg"] = "publishing results"
         # keep the trained model next to the results: an export-only re-run then costs a minute instead of a retrain

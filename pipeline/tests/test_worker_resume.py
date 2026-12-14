@@ -111,6 +111,51 @@ def test_ckpt_key_drops_label_flags_only_before_labelling():
     assert worker._ckpt_key(a) == a
 
 
+def test_a_copy_starts_from_its_source_jobs_checkpoint_and_publishes_only_labels(tmp_path, monkeypatch):
+    """Re-labelling a finished twin: plyctl assign makes a copy with a new id, which has no checkpoint of its own.
+    --checkpoint-from names the twin; the copy resumes from its camera solve, downloads no clips, never passes the
+    flag to plypipe, and a --until label run publishes places and the report, not a model."""
+    setup(tmp_path, monkeypatch)
+    store = Store()
+    monkeypatch.setenv("FAKE_CRASH_AT", "train")                    # the twin's last checkpoint: after occupancy
+    worker.run_job(store, job(), tmp_path / "w1", [])
+    monkeypatch.delenv("FAKE_CRASH_AT")
+    seen = tmp_path / "argv.txt"
+    wrap = tmp_path / "wrap.py"  # records what plypipe would be given, then runs the stand-in
+    wrap.write_text(f"import sys, pathlib\npathlib.Path({str(seen)!r}).write_text(repr(sys.argv))\n"
+                    f"exec(open({str(tmp_path / 'fake.py')!r}).read())\n")
+    monkeypatch.setenv("PLY_PIPELINE_CMD", f"{sys.executable} {wrap}")
+    copy = {"id": "j2", "files": ["captures/c/clip-01.mp4"],
+            "args": ["--preset", "quick", "--label-v2", "--until", "label", "--checkpoint-from", "j1"]}
+    worker.run_job(store, copy, tmp_path / "w2", [])
+    assert store.clip_downloads == 1                                 # only the twin's own first run
+    assert store.posts[-1]["status"] == "done" and store.posts[-1]["stage"] == "label"
+    assert "scenes/j2/report.json" in store.objects and "scenes/j2/scene.spz" not in store.objects
+    assert "--checkpoint-from" not in seen.read_text()
+    assert "scenes/j2/checkpoint.tar" not in store.objects            # the source keeps the solve
+
+
+def test_without_checkpoint_from_a_copy_starts_over(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    store = Store()
+    monkeypatch.setenv("FAKE_CRASH_AT", "train")
+    worker.run_job(store, job(), tmp_path / "w1", [])
+    monkeypatch.delenv("FAKE_CRASH_AT")
+    worker.run_job(store, {"id": "j2", "files": ["captures/c/clip-01.mp4"], "args": ["--preset", "quick"]}, tmp_path / "w2", [])
+    assert store.clip_downloads == 2
+
+
+def test_checkpoint_source_and_a_labels_run_ignore_label_flags_after_labelling():
+    assert worker.checkpoint_source(["--preset", "high", "--checkpoint-from", "abc", "--until", "label"]) == (
+        ["--preset", "high", "--until", "label"], "abc")
+    assert worker.checkpoint_source(["--checkpoint-from=abc"]) == ([], "abc")
+    assert worker.checkpoint_source(["--preset", "high"]) == (["--preset", "high"], None)
+    made = ["--preset", "high", "--label-frames", "112"]               # a twin labelled with the old settings
+    rerun = ["--preset", "high", "--label-v2", "--from", "label", "--until", "label", "--checkpoint-from", "abc"]
+    assert worker._ckpt_key(made, "train") != worker._ckpt_key(rerun, "train")
+    assert worker._ckpt_key(made, "train", labels_free=True) == worker._ckpt_key(rerun, "train", labels_free=True) == ["--preset", "high"]
+
+
 def test_stage_over_its_limit_is_stopped(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch)
     store = Store()

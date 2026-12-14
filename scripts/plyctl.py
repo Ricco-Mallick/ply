@@ -498,6 +498,45 @@ def cmd_machines(api: Api, a, say=say) -> int:
     return 0
 
 
+def merge_places(old: list[dict], new: list[dict]) -> list[dict]:
+    """A twin's places after a labels run: people's own places (no `ai`) stay as they are, and the run's AI places
+    replace the old AI places. A new id that a kept place already uses gets a number."""
+    out = [p for p in old if not p.get("ai")]
+    taken = {p.get("id") for p in out}
+    for p in new:
+        if not p.get("ai"):
+            continue
+        q, base, n = dict(p), str(p.get("id") or "place"), 2
+        while q.get("id") in taken:
+            q["id"], n = f"{base}-{n}", n + 1
+        taken.add(q["id"])
+        out.append(q)
+    return out
+
+
+def cmd_places_merge(api: Api, a, say=say) -> int:
+    """Put a labels run's places (a copy run with --until label --checkpoint-from <twin>) on the twin itself. The old
+    file is saved locally first; the API keeps the pipeline's published copy too."""
+    old = api.call("GET", f"/v1/scenes/{a.twin}/places") or {}
+    new = api.call("GET", f"/v1/scenes/{a.labels}/places") or {}
+    if not any(p.get("ai") for p in new.get("places", [])):
+        raise RuntimeError(f"{a.labels} has no AI places, so {a.twin} is left as it is")
+    merged = merge_places(old.get("places", []), new.get("places", []))
+    folder = Path(a.backup_dir or Path.home() / ".cache" / "plyctl" / "places-backup")
+    folder.mkdir(parents=True, exist_ok=True)
+    backup = folder / f"{a.twin}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    backup.write_text(json.dumps(old, indent=1))
+    kept = sum(1 for p in merged if not p.get("ai"))
+    say(f"{a.twin}: {len(old.get('places', []))} places now; {kept} of people's own kept + {len(merged) - kept} from "
+        f"{a.labels}; old file saved to {backup}")
+    if a.dry_run:
+        return 0
+    body = {"places": merged, **({"view": old["view"]} if old.get("view") else {})}
+    got = api.call("PUT", f"/v1/scenes/{a.twin}/places", body)
+    say(f"{a.twin}: {got.get('count', len(merged))} places published")
+    return 0
+
+
 def cmd_assign(api: Api, a, say=say) -> int:
     """Send a job to a paired PC (or back to the shared queue with --shared), optionally with the plypipe flags to run."""
     body: dict = {"worker": None if a.shared else a.machine}
@@ -543,9 +582,14 @@ def main(argv: list[str] | None = None) -> int:
     asg.add_argument("machine", nargs="?")
     asg.add_argument("--shared", action="store_true", help="back to the shared queue (Modal / Kaggle)")
     asg.add_argument("--args", help="replace the job's plypipe flags, one string: \"--preset standard --until occupancy\"")
+    pm = sub.add_parser("places-merge", help="put a labels run's places on the twin it re-labelled (people's own places stay)")
+    pm.add_argument("labels", help="the labels run (a copy with --until label --checkpoint-from TWIN)")
+    pm.add_argument("twin")
+    pm.add_argument("--dry-run", action="store_true")
+    pm.add_argument("--backup-dir", help="where the old places go (default ~/.cache/plyctl/places-backup)")
     a = ap.parse_args(argv)
     api = Api(a.api, read_key(a))
-    if a.cmd in ("machines", "assign") and not api.key:
+    if a.cmd in ("machines", "assign", "places-merge") and not api.key:
         print(f"{a.cmd} needs the team code: PLY_TEAM_KEY or --key-file", file=sys.stderr)
         return 2
     if a.cmd == "machines":
@@ -574,6 +618,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_machines(api, a)
         if a.cmd == "assign":
             return cmd_assign(api, a)
+        if a.cmd == "places-merge":
+            return cmd_places_merge(api, a)
         return cmd_status(api, a)
     except KeyboardInterrupt:
         return 130
