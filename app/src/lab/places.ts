@@ -8,8 +8,9 @@ import type { OccupancyGrid } from '../walk/scene';
 export type Category = 'Furniture' | 'Storage' | 'Exits' | 'Things';
 export interface Place {
   id: string; name: string; cat: Category; p: [number, number, number];
-  /** AI detection: class, confidence, half-size of the box around it */
-  ai?: { cls: string; conf: number; half: [number, number, number] };
+  /** AI detection: class, confidence, half-size of the box around it, and the box's turn about +y in radians (labels v2
+      writes it only for furniture standing askew; boxes along the scene's axes have none) */
+  ai?: { cls: string; conf: number; half: [number, number, number]; yaw?: number };
   pinned?: boolean;
   /** the place's info card: a note, an http(s) link, a small photo of the spot (JPEG data URL) */
   info?: PlaceInfo;
@@ -52,10 +53,11 @@ export function placesFor(scene: string | null) {
   return { places: DEMO_PLACES, start: { x: .8, z: -.15, yaw: .35, pitch: -.12 } };
 }
 
-/** Distance (in cells) from every cell to the nearest blocked one: two-pass chamfer transform. */
+/** Distance (in cells) from every cell to the nearest blocked one, or to the outside of the grid, which the walker treats
+    as blocked too (walk/scene.ts): two-pass chamfer transform. */
 export function clearance(g: OccupancyGrid) {
   const { width: w, height: h } = g.meta, d = new Float32Array(w * h);
-  for (let i = 0; i < w * h; i++) d[i] = g.data[i] ? 0 : 1e6;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; d[i] = g.data[i] ? 0 : Math.min(x + 1, y + 1, w - x, h - y); }
   const pass = (y0: number, y1: number, dy: number, x0: number, x1: number, dx: number) => {
     for (let y = y0; y !== y1; y += dy) for (let x = x0; x !== x1; x += dx) {
       const i = y * w + x; if (!d[i]) continue;
@@ -68,21 +70,37 @@ export function clearance(g: OccupancyGrid) {
   return d;
 }
 
-/* Route clearance, in metres beyond the walker's radius, tried widest first. clearance() counts cells between cell
-   centres with 1 / 1.414 steps, which reads up to 8.3% long, and a point of a route can lie anywhere in its cell, up to
-   half a diagonal nearer a wall than the centre. So a route that keeps `m` metres clear needs (m / cell + √½) × 1.09
-   cells. The fourth tier drops the allowance for the chamfer, which is exact along the axes, and the last checks cell
-   centres only: a squeeze the walker fits through, where a route may graze a wall by up to 2 cm rather than be refused.
-   Measured in cells as before, routes passed 5 cm from a wall on a 5 cm grid, inside the walker (test/walk.test.mts),
-   and on chapel-high-2 every route from the spawn point had stretches inside the walker, 10 cm from a wall at worst. */
-const TIERS: [number, number, number][] = [[.23, Math.SQRT1_2, 1.09], [.1, Math.SQRT1_2, 1.09], [.02, Math.SQRT1_2, 1.09], [0, Math.SQRT1_2, 1], [0, .5, 1]];
+/* How far from the walls a route keeps, in cells of clearance() for metres beyond the walker's radius (need()).
+   clearance() counts cells between cell centres with 1 / 1.414 steps, which reads up to 8.3% long, and a point of a
+   route can lie anywhere in its cell, up to half a diagonal nearer a wall than the centre. So a route that keeps `m`
+   metres clear needs (m / cell + √½) × 1.09 cells: that is PREFER, 23 cm beyond the walker where there is room. LEAST
+   checks cell centres only: a squeeze the walker fits through, where a route may graze a wall by up to 2 cm rather than
+   be refused (test/walk.test.mts: a 0.5 m door gets a route, a 0.4 m one none).
+
+   Routes used to be tried at five clearances widest first, taking the first that found any route at all: an aisle
+   narrower than about 1.05 m failed the widest, so a long way round through a wide corridor won over the short aisle,
+   up to 4.9 times as long on the classroom twin (job 6efa). Now there is one search, at LEAST, where a step costs its
+   length times 1 + (DETOUR - 1) × how far inside PREFER its cell is (0 at PREFER or beyond, 1 at LEAST). The route
+   keeps to the middle of an aisle and away from walls wherever that costs little, and is never more than DETOUR times
+   as long as the shortest the walker fits along: no route costs more than DETOUR × its length, and the shortest costs
+   at most that. */
+const PREFER: [number, number, number] = [.23, Math.SQRT1_2, 1.09], LEAST: [number, number, number] = [0, .5, 1];
+/** The most a route is lengthened to keep clear of walls, as a factor of the shortest route the walker fits along. */
+export const DETOUR = 1.2;
+/** A destination whose floor spot lies in a pocket smaller than this (m², where the walker fits: the floor between two
+    rows of benches, closed in by them) is reached at the nearest spot the visitor can get to, up to REACH_M from it. A
+    larger area the visitor cannot get to is somewhere else (the next room behind a door too narrow to pass): no route. */
+const POCKET_M2 = 3, REACH_M = 3;
 
 export class Navigator {
   clr: Float32Array; w: number; h: number; cell: number; ox: number; oz: number; grid: OccupancyGrid; radius: number;
+  /** connected areas where the walker fits (clearance >= the LEAST need), 0 where it does not; and each area's cells */
+  comp: Int32Array; compCells: number[];
   /** `radius`: the walker's (walk/walker.ts RADIUS), which every route keeps clear of the walls. */
   constructor(grid: OccupancyGrid, radius: number) {
     this.grid = grid; this.radius = radius;
     this.clr = clearance(grid); const m = grid.meta; this.w = m.width; this.h = m.height; this.cell = m.cell; this.ox = m.origin[0]; this.oz = m.origin[1];
+    [this.comp, this.compCells] = this.areas(this.need(...LEAST));
   }
   idx(x: number, z: number) { return [Math.floor((x - this.ox) / this.cell), Math.floor((z - this.oz) / this.cell)] as const; }
   pos(i: number, j: number): [number, number] { return [this.ox + (i + .5) * this.cell, this.oz + (j + .5) * this.cell]; }
@@ -104,36 +122,72 @@ export class Navigator {
     }
     return null;
   }
-
-  /** A* over 8-connected cells that keep `need` cells from walls, preferring the middle of open floor; then
-      string-pulled to straight runs. Returns floor points (x, z) or null. */
-  route(from: [number, number], to: [number, number]): [number, number][] | null {
-    for (const [extra, slack, chamfer] of TIERS) {
-      const need = this.need(extra, slack, chamfer);
-      const a = this.nearestFree(from[0], from[1], need), b = this.nearestFree(to[0], to[1], need); if (!a || !b) continue;
-      const cells = this.astar(a, b, need); if (!cells) continue;
-      const pts = cells.map(([i, j]) => this.pos(i, j));
-      return this.pull(pts, need);
+  /** 4-connected areas of cells with `need` clearance (a diagonal step without corner cutting joins nothing more). */
+  private areas(need: number): [Int32Array, number[]] {
+    const { w, h } = this, lab = new Int32Array(w * h), size = [0], stack: number[] = [];
+    for (let s = 0; s < w * h; s++) {
+      if (lab[s] || this.clr[s] < need) continue;
+      const id = size.length; size.push(0); lab[s] = id; stack.push(s);
+      while (stack.length) {
+        const k = stack.pop()!, i = k % w, j = (k - i) / w; size[id]++;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ni = i + di, nj = j + dj, q = nj * w + ni;
+          if (ni >= 0 && nj >= 0 && ni < w && nj < h && !lab[q] && this.clr[q] >= need) { lab[q] = id; stack.push(q); }
+        }
+      }
     }
-    return null;
+    return [lab, size];
   }
-  private astar(a: readonly [number, number], b: readonly [number, number], need: number) {
+  /** The cell of area `id` nearest (x, z), within `reach` metres; of cells as near as that to a cell, the one nearest
+      `near` (a place in the middle of a block of benches is as near from either side: the visitor's side wins). */
+  private nearestIn(x: number, z: number, id: number, reach: number, near: [number, number]): [number, number] | null {
+    const [ci, cj] = this.idx(x, z), R = Math.ceil(reach / this.cell), [ni, nj] = this.idx(near[0], near[1]);
+    let best: [number, number] | null = null, bd = Infinity, bn = Infinity, stop = R;
+    for (let r = 0; r <= stop; r++) {
+      for (let j = Math.max(0, cj - r); j <= Math.min(this.h - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(this.w - 1, ci + r); i++) {
+        if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r || this.comp[j * this.w + i] !== id) continue;
+        const d = Math.hypot(i - ci, j - cj), dn = Math.hypot(i - ni, j - nj);
+        if (d > R) continue;
+        if (d < bd - 1) { bd = d; bn = dn; best = [i, j]; stop = Math.min(R, Math.ceil(d) + 2); }
+        else if (d <= bd + 1 && dn < bn) { bd = Math.min(bd, d); bn = dn; best = [i, j]; }
+      }
+    }
+    return best;
+  }
+
+  /** The shortest route the walker fits along, kept clear of walls where that costs at most DETOUR (see PREFER), then
+      string-pulled to straight runs. From the floor spot nearest `from` to the one nearest `to` that can be reached from
+      it. Returns floor points (x, z) or null. */
+  route(from: [number, number], to: [number, number]): [number, number][] | null {
+    const least = this.need(...LEAST), prefer = this.need(...PREFER);
+    const a = this.nearestFree(from[0], from[1], least); if (!a) return null;
+    const id = this.comp[a[1] * this.w + a[0]];
+    let b = this.nearestFree(to[0], to[1], least);
+    if (!b || this.comp[b[1] * this.w + b[0]] !== id) {
+      // a floor spot in a pocket nobody walks into, or none near: the nearest spot that can be reached. A large area
+      // that cannot be reached is a place the visitor cannot get to from here.
+      if (b && this.compCells[this.comp[b[1] * this.w + b[0]]] * this.cell * this.cell >= POCKET_M2) return null;
+      b = this.nearestIn(to[0], to[1], id, REACH_M, from); if (!b) return null;
+    }
+    const cells = this.astar(a, b, least, prefer); if (!cells) return null;
+    return this.pull(cells, least, prefer);
+  }
+  private astar(a: readonly [number, number], b: readonly [number, number], least: number, prefer: number) {
     const { w } = this, N = w * this.h, g = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
     const start = a[1] * w + a[0], goal = b[1] * w + b[0]; g[start] = 0;
-    const open: number[] = [start], f = new Float32Array(N).fill(Infinity);
-    const hh = (k: number) => Math.hypot(k % w - b[0], Math.floor(k / w) - b[1]); f[start] = hh(start);
-    while (open.length) {
-      let bi = 0; for (let k = 1; k < open.length; k++) if (f[open[k]] < f[open[bi]]) bi = k;
-      const cur = open[bi]; open[bi] = open[open.length - 1]; open.pop();
+    const hh = (k: number) => Math.hypot(k % w - b[0], Math.floor(k / w) - b[1]);
+    const span = Math.max(1e-6, prefer - least), cost = (k: number) => 1 + (DETOUR - 1) * Math.min(1, Math.max(0, (prefer - this.clr[k]) / span));
+    const heap = new Heap(); heap.push(start, hh(start));
+    while (heap.size) {
+      const cur = heap.pop();
       if (cur === goal) { const out: [number, number][] = []; for (let k = cur; k !== -1; k = came[k]) out.push([k % w, Math.floor(k / w)]); return out.reverse(); }
       if (closed[cur]) continue; closed[cur] = 1;
       const ci = cur % w, cj = Math.floor(cur / w);
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        if (!di && !dj) continue; const ni = ci + di, nj = cj + dj; if (!this.ok(ni, nj, need)) continue;
-        if (di && dj && (!this.ok(ci + di, cj, need) || !this.ok(ci, cj + dj, need))) continue; // no corner cutting
-        const k = nj * w + ni, near = Math.max(0, .6 / this.cell - this.clr[k]) * .35; // keep 60 cm off the walls when there is room
-        const ng = g[cur] + (di && dj ? 1.414 : 1) + near;
-        if (ng < g[k]) { g[k] = ng; came[k] = cur; f[k] = ng + hh(k); open.push(k); }
+        if (!di && !dj) continue; const ni = ci + di, nj = cj + dj; if (!this.ok(ni, nj, least)) continue;
+        if (di && dj && (!this.ok(ci + di, cj, least) || !this.ok(ci, cj + dj, least))) continue; // no corner cutting
+        const k = nj * w + ni, ng = g[cur] + (di && dj ? Math.SQRT2 : 1) * (cost(cur) + cost(k)) / 2;
+        if (ng < g[k]) { g[k] = ng; came[k] = cur; heap.push(k, ng + hh(k)); }
       }
     }
     return null;
@@ -145,11 +199,40 @@ export class Navigator {
     for (let k = 0; k <= n; k++) { const t = k / Math.max(1, n), [i, j] = this.idx(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t); if (!this.ok(i, j, need)) return false; }
     return true;
   }
-  private pull(pts: [number, number][], need: number) {
+  /** Straight runs over the route's cells: a run may skip cells when it keeps as clear of the walls as the cells it
+      skips do (up to PREFER), so it never cuts closer to a wall than the route itself went there. */
+  private pull(cells: [number, number][], least: number, prefer: number) {
+    const pts = cells.map(([i, j]) => this.pos(i, j));
     if (pts.length < 3) return pts;
+    const c = cells.map(([i, j]) => Math.max(least, Math.min(prefer, this.clr[j * this.w + i])));
     const out = [pts[0]]; let k = 0;
-    while (k < pts.length - 1) { let j = pts.length - 1; while (j > k + 1 && !this.see(pts[k], pts[j], need)) j--; out.push(pts[j]); k = j; }
+    while (k < pts.length - 1) {
+      let lo = c[k]; const lows: number[] = [];
+      for (let j = k + 1; j < pts.length; j++) { lo = Math.min(lo, c[j]); lows.push(lo); }
+      let j = pts.length - 1; while (j > k + 1 && !this.see(pts[k], pts[j], lows[j - k - 1])) j--;
+      out.push(pts[j]); k = j;
+    }
     return out;
+  }
+}
+
+/** Binary min-heap of cell indices by priority, for the A* open set. */
+class Heap {
+  private k: number[] = []; private p: number[] = [];
+  get size() { return this.k.length; }
+  push(key: number, pri: number) {
+    const { k, p } = this; let i = k.length; k.push(key); p.push(pri);
+    while (i > 0) { const up = (i - 1) >> 1; if (p[up] <= pri) break; k[i] = k[up]; p[i] = p[up]; i = up; }
+    k[i] = key; p[i] = pri;
+  }
+  pop() {
+    const { k, p } = this, top = k[0], key = k.pop()!, pri = p.pop()!, n = k.length;
+    if (n) {
+      let i = 0;
+      for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && p[c + 1] < p[c]) c++; if (p[c] >= pri) break; k[i] = k[c]; p[i] = p[c]; i = c; }
+      k[i] = key; p[i] = pri;
+    }
+    return top;
   }
 }
 

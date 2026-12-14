@@ -31,6 +31,8 @@ import threading
 import time
 from pathlib import Path
 
+from plypipe import lens
+
 PROGRESS = "progress"
 SIGNATURE = "signature.json"
 
@@ -46,7 +48,7 @@ def signature(ctx, requested: str, cam_params: str | None, masks: bool) -> dict:
         frames_rep = b""
     return {"features": requested, "matcher": ctx.opt("matcher", "auto"), "exhaustiveMax": ctx.opt("exhaustive_max", 250),
             "loopDetection": not ctx.opt("no_loop_detection"), "loopPeriod": ctx.opt("loop_period", 10),
-            "loopImages": ctx.opt("loop_images", 50), "cameraModel": ctx.opt("camera_model", "SIMPLE_RADIAL"),
+            "loopImages": ctx.opt("loop_images", 50), "cameraModel": lens.camera_model(ctx),
             "cameraPrior": cam_params, "masks": masks, "frames": hashlib.sha256(frames_rep).hexdigest()[:16]}
 
 

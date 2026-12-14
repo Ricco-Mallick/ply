@@ -207,5 +207,37 @@ for (const cell of [.1, .05]) {
       check(`a ${width} m door ${passes ? 'gets a route that Walk follows through' : 'gets no route: the walker is 0.44 m wide'} ${tag}`, ok);
     }
   }
+  // the short way through a narrow aisle beats the long way round through a wide one. Routes used to be tried widest
+  // clearance first, and an aisle under about 1.05 m failed the widest: a classroom route went 4.9 times the length of
+  // the aisle it refused (job 6efa). A row of benches 6 m long splits the room; a 0.9 m aisle crosses it near the
+  // start, a 1.6 m gap is at the far end.
+  { const W = n(10), H = n(6), row = (j: number) => j >= n(2.8) && j < n(3.2), aisle = (i: number) => i >= n(2) && i < n(2.9), wide = (i: number) => i >= n(8.2);
+    const g = grid(W, H, cell, (i, j) => i === 0 || j === 0 || i === W - 1 || j === H - 1 || (row(j) && !aisle(i) && !wide(i)));
+    const from: [number, number] = [O[0] + 1.5, O[1] + 1.5], to: [number, number] = [O[0] + 1.5, O[1] + 4.5], nav = new Navigator(g as never, R);
+    const path = nav.route(from, to), len = path ? path.slice(1).reduce((s, q, k) => s + Math.hypot(q[0] - path[k][0], q[1] - path[k][1]), 0) : Infinity;
+    const shortest = 2 * Math.hypot(.95, 1.5);  // over to the middle of the aisle and back: what the walker could do
+    let fitsAll = !!path; if (path) for (let s = 1; s < path.length; s++) for (let t = 0; t <= 50; t++) { const x = path[s - 1][0] + (path[s][0] - path[s - 1][0]) * t / 50, z = path[s - 1][1] + (path[s][1] - path[s - 1][1]) * t / 50; if (gap(g, x, z) < R - .021) fitsAll = false; }
+    check(`through a 0.9 m aisle, not round by the 1.6 m gap: ${len.toFixed(2)} m against ${shortest.toFixed(2)} m straight to the aisle and back, every point fits the walker ${tag}`, len < shortest * 1.2 && fitsAll);
+    // the same with the aisle gone: round by the gap
+    const g2 = grid(W, H, cell, (i, j) => i === 0 || j === 0 || i === W - 1 || j === H - 1 || (row(j) && !wide(i))), p2 = new Navigator(g2 as never, R).route(from, to);
+    check(`with the aisle closed the route goes round by the gap ${tag}`, !!p2 && p2.some(q => q[0] - O[0] > 7.5));
+  }
+  // a route starts where the visitor stands, not at the nearest spot with room to spare, and keeps the walker inside the
+  // grid: past the edge is blocked to the walker (walk/scene.ts) but the clearance used to count only blocked cells, so
+  // a route squeezed through a 0.3 m gap between a cupboard and the edge rather than the 0.6 m one on the far side
+  { const g = grid(n(6), n(3), cell, (i, j) => i >= n(2) && i < n(4) && j >= n(.3) && j < n(2.4)), nav = new Navigator(g as never, R), from: [number, number] = [O[0] + .5, O[1] + .5];
+    const path = nav.route(from, [O[0] + 5.5, O[1] + .5]);
+    let ok = !!path && Math.hypot(path[0][0] - from[0], path[0][1] - from[1]) <= cell * Math.SQRT1_2 + 1e-9;
+    if (path) for (let s = 1; s < path.length; s++) for (let t = 0; t <= 50; t++) if (gap(g, path[s - 1][0] + (path[s][0] - path[s - 1][0]) * t / 50, path[s - 1][1] + (path[s][1] - path[s - 1][1]) * t / 50) < R - .021) ok = false;
+    check(`a route starts where the visitor stands and keeps the walker inside the grid (round by the 0.6 m gap, not the 0.3 m one at the edge) ${tag}`, ok); }
+  // a place on a bench in the middle of a block of benches: its nearest floor spot is a strip between two benches that
+  // the walker cannot walk into. The route ends at the nearest spot the visitor can reach, not nowhere.
+  { const W = n(8), H = n(6), block = (i: number, j: number) => i >= n(4) && i < n(7) && j >= n(1) && j < n(5);
+    const strip = (i: number, j: number) => i >= n(4.6) && i < n(6.4) && j >= n(2.7) && j < n(3.3);
+    const g = grid(W, H, cell, (i, j) => i === 0 || j === 0 || i === W - 1 || j === H - 1 || (block(i, j) && !strip(i, j)));
+    const nav = new Navigator(g as never, R), to: [number, number] = [O[0] + 5.5, O[1] + 3], path = nav.route([O[0] + 1.5, O[1] + 3], to);
+    const end = path?.[path.length - 1];
+    check(`a place inside a block of benches gets a route to the nearest spot the visitor can reach (${end ? Math.hypot(end[0] - to[0], end[1] - to[1]).toFixed(2) : '-'} m from it) ${tag}`,
+      !!end && end[0] - O[0] < 4 - R + .05 && Math.hypot(end[0] - to[0], end[1] - to[1]) < 1.9); }
 }
 process.exit(fail ? 1 : 0);

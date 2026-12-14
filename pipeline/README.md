@@ -1,9 +1,9 @@
 # plypipe: phone walkthrough → navigable 3D twin
 
 ```
-video ─► frames ─► sfm ─► align ─► occupancy ─► train ─► export
-         sharp     COLMAP  floor y=0  walkable    gsplat   scene.spz
-         frames    4.2.1   +Y up, m   grid (R1)   MCMC     scene_lite.spz
+video ─► frames ─► sfm ─► align ─► occupancy ─► label ─► train ─► export  (─► mesh, opt-in)
+         sharp     COLMAP  floor y=0  walking     SAM 3    gsplat   scene.spz
+         frames    4.2.1   +Y up, m   grid        places   MCMC     scene_lite.spz
 ```
 
 One command, resumable, JSON-lines progress:
@@ -22,12 +22,14 @@ python -m plypipe run captures/lab-2/ --out work/lab-2 --preset standard --heigh
 
 | Stage | Needs | What it does |
 |---|---|---|
-| `frames` | ffmpeg, OpenCV | Samples the planned rate (~2.2 frames/s for a normal walk, 1.5–3.2 by motion; `--fps` overrides), oversampled ×4; keeps the sharpest of each window (variance of Laplacian), drops very blurry ones without opening gaps; long side planned from the source (45 %, 1280–2048 px; 1600 px for photos; `--long-side` overrides). A folder of clips (one space, name order) is numbered straight through and keeps `capture.json`; a folder of photos also works. |
-| `sfm` | pycolmap 4.2.1 (GPU wheel) | One shared SIMPLE_RADIAL camera; ALIKED + LightGlue when the wheel has ONNX (probed in a throwaway process: the cuda12 4.2.1 wheel has none, and ALIKED aborts instead of raising), else SIFT. Pairs: exhaustive up to 250 frames (700 multi-clip, 500 photos), then sequential + quadratic overlap **with retrieval loop closure** for video, vocab-tree retrieval for photos. **Global SfM**, except ordered video of 400 frames or more (`--incremental-min`), which starts incremental because the global solve was rejected on every chapel run (`--mapper` overrides either way); views it could not anchor (< 20 points, or > 20× the median camera distance) are dropped, and a path that jumps or a solve under 90 % registered is re-solved incrementally, keeping the better model. Undistort to PINHOLE. |
+| `frames` | ffmpeg, OpenCV | Samples the planned rate (~2.2 frames/s for a normal walk, 1.5 to 3.2 by motion; `--fps` overrides), oversampled ×4; keeps the sharpest of each window (variance of Laplacian), drops very blurry ones without opening gaps; long side planned from the source (45 %, 1280 to 2048 px; 1600 px for photos; `--long-side` overrides). A folder of clips (one space, name order) is numbered straight through and keeps `capture.json`; a folder of photos also works. |
+| `sfm` | pycolmap 4.2.1 (GPU wheel) | One shared camera: SIMPLE_RADIAL, or OPENCV when the clips come from a wide action camera (DJI, GoPro: `plypipe.lens` reads the file's tags, then its name; `--camera-model` overrides); ALIKED + LightGlue when the wheel has ONNX (probed in a throwaway process: the cuda12 4.2.1 wheel has none, and ALIKED aborts instead of raising), else SIFT. Pairs: exhaustive up to 250 frames (700 multi-clip, 500 photos), then sequential + quadratic overlap **with retrieval loop closure** for video, vocab-tree retrieval for photos. **Global SfM**, except ordered video of 400 frames or more (`--incremental-min`), which starts incremental because the global solve was rejected on every chapel run (`--mapper` overrides either way); views it could not anchor (< 20 points, or > 20× the median camera distance) are dropped, and a path that jumps or a solve under 90 % registered is re-solved incrementally, keeping the better model. Undistort to PINHOLE. People are masked out first (SAM 3, or YOLO on a GPU too small for it; `--no-people-mask`). The incremental solve saves its progress every minute and carries on after a stop. Frames that failed are cut again from the video around each gap and solved into the same model (refill: 3 rounds within a 30-minute limit; `--no-refill`, `--refill-max-min`). On the Modal worker a capture of 400 frames or more is matched on the GPU and solved on a CPU-only machine (`--sfm-part match`, then `--reuse-matches`). Details: [docs/PROCESSING.md](../docs/PROCESSING.md). |
 | `align` | numpy | Gravity from the cameras' up vectors → floor = lowest plane covering ≥ 50 % of the best horizontal area (beats textured table tops) → walls on X/Z (Manhattan histogram sweep) → metric scale from `--height-cam` (1.45 m). Writes gsplat's `data/` already in the scene frame. |
-| `occupancy` | numpy, OpenCV | 10 cm grid: blocked = points 0.2–1.8 m above the floor, free = floor points ∪ the walked path, closed over 30 cm gaps. The walked line is never blocked. |
+| `occupancy` | numpy, OpenCV | 10 cm grid: blocked = points 0.2 to 1.8 m above the floor, free = floor points ∪ the walked path, closed over 30 cm gaps. The walked line is never blocked. |
+| `label` | GPU, transformers ≥ 5, the gated `facebook/sam3` weights (`HF_TOKEN`) | SAM 3 finds objects by text prompt on up to 120 frames (`--label-frames`). Each mask keeps the solve's 3D points that frame saw inside it, so detections join into objects with a 3D box: `places.json`, the walkthrough's pins and search. Optional: without a GPU or the weights it writes an empty `places.json`; `--no-labels` skips it. |
 | `train` | torch 2.11 cu128, gsplat @ `512d366` | gsplat `simple_trainer`, MCMC strategy, no appearance model by default (`--ppisp` / `--bilateral-grid` opt in; both made the exported twin render ×1.2 too bright). `--exposure-fold STEPS` fits one colour map from the model trained with an appearance model to the photos, folds it into the splats' colours and trains STEPS more without it, so the twin keeps the photos' brightness (`report.train.exposureFold`); `--exposure-affine` trains with one affine colour transform per photo (the bilateral grid at 1×1×1), exactly what the fold can undo. Both are A/B options (`docs/EXPERIMENTS.md`, Q1). Trained **in the scene frame** (`normalize_world_space=False`), so the PLY needs no transform. Every 30th view is held out and the twin is scored on it (PSNR/SSIM/LPIPS, `report.train.eval`; `--holdout 0` disables). |
-| `export` | Node ≥ 20 | splat-transform 3.10.1: NaN filter, opacity filter, crop to the room box (+1 m), floater pass (splats under 12 cm with no neighbours), `scene.spz` (full SH) and `scene_lite.spz` (SH2, for phones), with the SH coefficients rewritten at 6 bits (`plypipe/spz.py`; splat-transform rounds them to 4–5). On a GPU each cleanup step is scored as the viewer shows the twin (`plypipe/viewer_eval.py`: held-out photos, no appearance model) and dropped if it costs more than 0.3 dB or opens 1 % more see-through pixels; `report.export.viewerEval` and `cleanupChoice` record it, and `shippedEval` scores the two SPZ files themselves. On a GPU the walking grid is then rebuilt from the cleaned model's own depth in 5 cm cells, with the sparse grid's walls and its floor wherever the depth saw nothing, and replaces the sparse grid unless fewer capture positions are walkable on it: on the chapel it blocks the pews the sparse grid let a walker cross (`report.export.denseOccupancy`; `--no-dense-occupancy` keeps the sparse grid). |
+| `export` | Node ≥ 20 | splat-transform 3.10.1: NaN filter, opacity filter, crop to the room box (+1 m), floater pass (splats under 12 cm with no neighbours), `scene.spz` (full SH) and `scene_lite.spz` (SH2, for phones), with the SH coefficients rewritten at 6 bits (`plypipe/spz.py`; splat-transform rounds them to 4 or 5). On a GPU each cleanup step is scored as the viewer shows the twin (`plypipe/viewer_eval.py`: held-out photos, no appearance model) and dropped if it costs more than 0.3 dB or opens 1 % more see-through pixels; `report.export.viewerEval` and `cleanupChoice` record it, and `shippedEval` scores the two SPZ files themselves. On a GPU the walking grid is then rebuilt from the cleaned model's own depth in 5 cm cells, with the sparse grid's walls and its floor wherever the depth saw nothing, and replaces the sparse grid unless fewer capture positions are walkable on it: on the chapel it blocks the pews the sparse grid let a walker cross (`report.export.denseOccupancy`; `--no-dense-occupancy` keeps the sparse grid). |
+| `mesh` | COLMAP with CUDA | Opt-in (`--until mesh` or `--only mesh`): patch-match stereo at a capped size, fusion and Poisson, giving `mesh.ply` coloured from the photos. `--mesh tsdf` instead has export fuse its depth into `mesh.glb` and `collision.glb`. A textured mesh for review comes from `python -m plypipe openmvs` (OpenMVS). |
 
 Presets (`--preset`) scale where training starts (`plypipe/plan.py`): `quick` ≥ 7k steps, 0.5× the starting splats, SH2 · `standard` ≥ 30k steps, 1×, SH3 · `high` ≥ 40k steps, 2×. The start follows surface area and views; it is not a ceiling. Growth rounds (`plypipe.growth`) then add splats while the held-out views measurably improve, and stop at the best round (`--no-growth` trains once). Training autosaves restore points and resumes at the exact step (`plypipe.restore`). Measured on Dr Johnson: see `docs/BENCHMARK.md`.
 
@@ -35,7 +37,7 @@ A/B options (off by default): `--pose-opt`, `--depth-loss` (sparse SfM depth), `
 
 Image-quality experiments run one variant at a time from a saved camera solve (`pipeline/modal/ply_eval.py`; `python -m plypipe.evalrun plan --variant q1b` prints what a run would do and cost). `--export-from VARIANT` with a new name exports again the model a variant already trained, with export options only (`--args=--no-dense-occupancy`), and stops before anything runs if that training is not on the Volume.
 
-Useful flags: `--until occupancy` (CPU box: everything but training), `--force sfm` (re-run a stage and all after it), `--focal-35mm 24` (phone lens prior when SfM struggles; the S24 FE main lens is 24 mm-equivalent, about 26 with video stabilisation), `--max-frames 400`, `--features sift`, `--no-ppisp`.
+Useful flags: `--until occupancy` (CPU box: everything but training), `--force sfm` (re-run a stage and all after it), `--focal-35mm 24` (phone lens prior when SfM struggles; the S24 FE main lens is 24 mm-equivalent, about 26 with video stabilisation), `--features sift`, `--no-ppisp`.
 
 ## Output contract (what the web viewer reads)
 
@@ -86,7 +88,7 @@ All coordinates are in the **scene frame**: right-handed, **+Y up, floor plane a
   "stats": { "free": 1976, "blocked": 333, "unknown": 1312 }
 }
 ```
-Lookup for a position `(x, z)`: `col = floor((x - origin[0]) / cellSize)`, `row = floor((z - origin[1]) / cellSize)`. Treat out-of-grid as blocked. A sensible R1 walker collides a 0.25 m circle against `blocked` cells and lets `unknown` through (sparse floors leave gaps). R2 replaces this with a recast navmesh.
+Lookup for a position `(x, z)`: `col = floor((x - origin[0]) / cellSize)`, `row = floor((z - origin[1]) / cellSize)`. Treat out-of-grid as blocked. The walkthrough collides a 22 cm circle against `blocked` cells and plans its routes on the same grid, across floors by the stairs (`app/src/walk/levels.ts`).
 
 ## Run it
 
@@ -97,10 +99,19 @@ What has changed in the pipeline, and how each change was measured, is in [docs/
 ```bash
 cd pipeline
 python3 -m venv .venv && .venv/bin/pip install -e '.[test]' 'pycolmap==4.2.1'
-.venv/bin/python -m pytest -q                      # 20 tests; includes a real CPU SfM run on a rendered room
+.venv/bin/python -m pytest -q -m "not slow"       # 600+ tests; drop -m to add the real CPU solves on rendered rooms
 .venv/bin/python -m plypipe run walk.mp4 --out work/test --until occupancy --features sift --device cpu
 ```
-CPU SfM is fine for ~50 frames of tests and far too slow for a real capture.
+Without an NVIDIA GPU, features fall back to SIFT on the CPU, which is slow for a real capture. The mapping step runs on
+the CPU on every machine, GPU or not.
+
+### On Modal (the live GPU worker)
+```bash
+PLY_WORKER_NAME=<name> modal deploy pipeline/modal/ply_modal.py   # needs the ply-worker secret (see the file's header)
+```
+An L4 (an L40S when Modal has no L4 free) wakes when the API queues a job and stops when the queue is empty. The
+pipeline code is mounted at run time, so a code change redeploys in a couple of minutes without rebuilding the image.
+Long camera solves move to a CPU-only container (see `sfm` above). Time and size limits: `plypipe/limits.py`.
 
 ### A worker PC (Windows 11 + NVIDIA, e.g. a college lab GTX 1650)
 Extract the repo zip and double-click `start.bat`: WSL 2, an install for that GPU, pairing with the API, then it runs
@@ -125,8 +136,17 @@ On a pod without Docker-in-Docker (most RunPod templates), run `scripts/install_
 | PPISP / fused-ssim / fused-bilagrid | `nv-tlabs/ppisp@v1.2.1`, `fused-ssim@a7c48d6`, `fused-bilagrid@49f0ef0` (pins from gsplat's examples) |
 | torch | 2.11.0+cu128, torchvision 0.26.0 (sm_75 T4 … sm_90) |
 | splat-transform | `@playcanvas/splat-transform@3.10.1` |
-| Python | 3.12 (3.10–3.14 work) |
+| Python | 3.12 (3.10 to 3.14 work) |
 
-## Verified vs not yet
-- **Verified here (CPU):** frames (real ffmpeg), alignment math (30 random similarity frames, 0.05–30 scale), occupancy, the CLI's resume/force logic, splat-transform export (real tool: crop, SPZ round-trip, axis convention), and a **real pycolmap SfM run** on 48 ray-traced frames of a synthetic room → 48/48 registered, 0.24 px, focal 700.0 px (true 700), floor tilt 0.01°, scale exact.
-- **Needs a GPU, not run yet:** ALIKED/LightGlue on CUDA, `install_gpu.sh` (CUDA builds of gsplat / ppisp / fused-ssim), `train`, the Dockerfile and the Kaggle notebook end to end. First real run: Kaggle, `--preset quick`.
+## What has been run
+
+Real captures have gone end to end on GPU workers (Modal L4 and L40S, Kaggle T4): walks of a chapel, classrooms and
+an office, filmed on a phone and on a DJI action camera. Each run writes its numbers to `report.json`. How each
+pipeline change was measured is in [docs/IMPROVEMENT.md](../docs/IMPROVEMENT.md) and
+[docs/EXPERIMENTS.md](../docs/EXPERIMENTS.md); the benchmark twins are in [docs/BENCHMARK.md](../docs/BENCHMARK.md).
+
+The CPU tests cover frames with real ffmpeg, the alignment math, occupancy, the camera solve's resume and refill, lens
+detection on a real DJI file's tags, the splat-transform export, and real pycolmap solves on rendered rooms (`-m slow`).
+
+Not run yet: a worker PC on a real Windows machine ([docs/LOCAL.md](../docs/LOCAL.md)), the Dockerfile, and AR
+navigation with the printed marker on a phone.

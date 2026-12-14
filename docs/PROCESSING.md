@@ -13,6 +13,7 @@ so a finished job can always be audited: what was decided, from what measurement
 | Clip duration and count (ffprobe) | kept frames per second | one frame per ~0.46 s of walking, scaled by how fast the operator actually moved. **No frame budget**: a long walk keeps the same views per second as a short one. Blurry frames are still dropped (sharpest of each window) |
 | Motion samples from `capture.json` (flow %/s, turn °/s, 80th percentile) | the same rate | slow walk 0.7×, normal 1.0×, fast 1.6× |
 | Source pixels (long side) | working resolution | 45 % of the source, snapped to 16 px, kept within 1280–2048 |
+| Each clip's tags (encoder, metadata tracks), then its file name | the lens model the camera solve starts from | OPENCV when any clip comes from a wide action camera (DJI Osmo Action, GoPro), SIMPLE_RADIAL otherwise (`plypipe.lens`). The frames stage records it as `frames.lens`, and `sfm.cameraModel` says what the solve used |
 | Solved bounding box + shell ceiling | where training **starts** (MCMC) | ~4,200 gaussians per m² of wall + floor + ceiling surface, or ~2,400 per view-megapixel if smaller. A starting estimate, **not a ceiling** |
 | Held-out views after each round | the final splat count | growth rounds (`plypipe.growth`): 1.5× the splats from the best model while held-out dB rises ≥ 0.15 with LPIPS no worse, or soft patches drop ≥ 15 %. Otherwise stop and ship the best. The only bound is the GPU's memory, and the report says when a twin wanted more (`train.growth.needsBiggerGpu`) |
 | Per-tile error on held-out views + splats and cameras per floor cell | where the twin is uneven | soft patches (tiles 4 dB under their view, people masked) and density per 0.5 m cell. Under-dense where it was well filmed means grow; under-filmed means film that spot again (`train.density.underFilmedAt`) |
@@ -22,7 +23,7 @@ so a finished job can always be audited: what was decided, from what measurement
 
 The three presets (`quick`, `standard`, `high`) are multipliers on that plan, not separate settings:
 `quick` trains ~35 % of the steps with half the gaussians, `high` trains ~25 % more with 15 % more
-gaussians. Explicit flags (`--fps`, `--long-side`, `--iterations`, `--cap-max`, `--min-opacity`) still
+gaussians. Explicit flags (`--fps`, `--long-side`, `--iterations`, `--cap-max`, `--min-opacity`, `--camera-model`) still
 win over the plan when someone needs to force something for an experiment.
 
 ## Why these rules
@@ -51,6 +52,7 @@ Read `report.json` (or `/v1/jobs/<id>`), not the UI:
 - `frames.kept / frames.clips[].durationSec` at or above `quality.metrics.viewsFloor` (80 % of the planned rate), and no
   `frame cap` warning in the log.
 - `train.antialiased` is `true`.
+- `sfm.cameraModel` is `OPENCV` for DJI or GoPro footage.
 - `export.gaussiansOut / export.gaussiansIn` ≥ 0.85, and `exportFilters.why` is not the last-resort
   opacity-only branch.
 - `plan.model.why` matches the room (surface area within a couple of m² of a tape measure).
@@ -137,6 +139,23 @@ extends the model that already exists. Frames that still fail are deleted. Frame
 A clip that never joined the model is left alone: it needs overlap at capture time.
 
 Flags: `--no-refill`, `--refill-rounds` (3), `--refill-max-min` (30). `report.json → sfm.refill` records
-before/after/kept and each round. On the synthetic blurred-turn test, 25 of 30 frames solved first. Refill
+before/after/kept and each round.
+
+The time limit covers all of refill (cutting, people masks and solving) and holds inside each round. Read only
+between rounds, it let the office's round 2 run 2.6 h against a 30-minute limit (1 Dec). The rules:
+
+- no round starts with less than a minute left;
+- cutting stops between gaps once the time is up;
+- people masking is sized before it starts: it takes only the frames that fit in half the time left, at the speed
+  the first masking pass measured (the cut frames it can't mask are deleted, never solved unmasked);
+- the round's solve gets COLMAP's own runtime cap set to the time left, but at least a minute, because its frames
+  are already cut and matched. COLMAP stops between two frames when the cap is reached and skips the closing
+  whole-model adjustment, so a round overruns by at most one adjustment already under way;
+- the seconds spent are saved in `colmap/progress/refill-budget.json`, so a paused and resumed job carries on with
+  what it had left (`PLY_SFM_FRESH=1` starts over).
+
+`sfm.refill` then has `limitS`, `spentS`, `stopped` and `timeLimited` (which steps the limit cut short: `rounds`, `cut`,
+`masks`, `solve`), `notMasked`, and per round `solveCapS` and `solveCapped`. For a Day-1 first pass, `--refill-max-min 0`
+skips refill and a later full run fills the gaps. On the synthetic blurred-turn test, 25 of 30 frames solved first. Refill
 then added 22 sharp frames across the smeared stretch, all registered, with 0 path jumps and one camera.
 Refill needs the clips and ffmpeg on the machine, so a CPU solve box without the clips skips it with a warning.

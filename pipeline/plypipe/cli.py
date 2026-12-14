@@ -102,8 +102,15 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--long-side", type=int, help="working resolution (default: planned from the clips; 1600 for photos)")
     g = r.add_argument_group("label")
     g.add_argument("--no-labels", action="store_true", help="skip the SAM 3 object labelling")
-    g.add_argument("--label-frames", type=int, default=120, help="frames SAM 3 looks at (spread over the capture)")
+    g.add_argument("--label-frames", type=int, help="frames SAM 3 looks at: every k-th frame up to this many (default 120); "
+                                                     "with --label-v2 the most it may look at (default 800)")
     g.add_argument("--label-threshold", type=float, default=0.5)
+    g.add_argument("--label-v2", action="store_true",
+                   help="labels v2 (plypipe.labels): frames chosen for coverage within --label-budget, prompts batched, parts "
+                        "merged into one object with one name, boxes re-lifted on the trained splat's depth in export")
+    g.add_argument("--label-budget", type=float, help="--label-v2: seconds of SAM 3 (default 600; an L40S does ~450 frames in that)")
+    g.add_argument("--label-prompts", help="--label-v2: auto (default: drop prompts that found nothing in the first 24 frames), "
+                                           "all, or a comma-separated list (\"door,window,blackboard,bench\")")
     g = r.add_argument_group("laser scan of the same space (route 8c, see plypipe.scan)")
     g.add_argument("--scan", help="the scan's points (.npz from scripts/lidar/inspect_e57.py, or a coloured .ply), a path or hf:<key>: "
                                   "the video is registered onto it, trained against its depth and started from its points")
@@ -138,11 +145,15 @@ def build_parser() -> argparse.ArgumentParser:
                    help="do not go back to the video where frames failed to register (plypipe.refill)")
     g.add_argument("--refill-rounds", type=int, default=3,
                    help="refill rounds: each cuts the gaps again at 2x, 4x, 8x the kept rate and solves them into the model")
-    g.add_argument("--refill-max-min", type=float, default=30, help="refill stops starting rounds after this many minutes")
+    g.add_argument("--refill-max-min", type=float, default=30,
+                   help="time limit for all of refill (cutting, people masks and solving), checked inside each round "
+                        "and kept across a paused run; 0 skips refill")
     g.add_argument("--no-mapper-fallback", action="store_true",
                    help="keep the global solve even when its camera path jumps or it drops views")
-    g.add_argument("--camera-model", choices=["SIMPLE_RADIAL", "RADIAL", "OPENCV", "OPENCV_FISHEYE"], default="SIMPLE_RADIAL",
-                   help="lens model for SfM: OPENCV for wide action cams (DJI, GoPro), OPENCV_FISHEYE beyond ~150 deg")
+    # no argparse default, as with --mapper: the frames stage reads the camera off the clips (plypipe.lens)
+    g.add_argument("--camera-model", choices=["SIMPLE_RADIAL", "RADIAL", "OPENCV", "OPENCV_FISHEYE"],
+                   help="lens model for SfM. Default: OPENCV when the clips come from a wide action camera (DJI, GoPro: "
+                        "read from the file's tags, else its name), SIMPLE_RADIAL otherwise. OPENCV_FISHEYE beyond ~150 deg")
     g.add_argument("--exhaustive-max", type=int, default=250, help="auto: exhaustive up to this many frames")
     g.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
     r.add_argument("--no-growth", action="store_true",
@@ -247,6 +258,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "on the chapel it found 12 walls where the sparse shell has 6 and none has been checked (2026-11-13)")
     g.add_argument("--no-dense-layout", dest="dense_layout", action="store_false",
                    help="export: keep the layout measured from the camera solve's sparse points (the default)")
+    g.add_argument("--floor-vote", dest="floor_vote", action="store_true", default=False,
+                   help="export: free the walking grid's unknown cells that the footage shows as floor (plypipe.floorvote): SAM 3 "
+                        "'floor' masks on every 3rd training view, each floor pixel cast onto the fitted floor plane, kept where "
+                        "nothing stands in front of it (rendered depth, else the points) and seen by 3 views from 2 directions with "
+                        "no point above the cell. Never blocks a cell or frees a blocked one. Opt-in until it is run on a real capture "
+                        "(needs a GPU for SAM 3; about 0.35 s a view on an L40S, estimated)")
     g.add_argument("--mesh", choices=["colmap", "tsdf"], default="colmap",
                    help="colmap (default): the mesh stage's COLMAP patch-match stereo and Poisson, mesh.ply. tsdf: export fuses the depth of its dense "
                         "pass into mesh.glb (about 300k triangles, vertex colours) and collision.glb (about 20k); needs a GPU and the dense pass. "

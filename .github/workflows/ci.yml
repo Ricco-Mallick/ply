@@ -51,6 +51,7 @@ jobs:
           node --experimental-strip-types test/module-url.test.mts
           node --experimental-strip-types test/walk.test.mts
           node --experimental-strip-types test/walk-lidar.test.mts
+          node --experimental-strip-types test/routes-real.test.mts
           node --experimental-strip-types test/stray-zip.test.mts
           node --experimental-strip-types test/markerPose.test.mts
           node --experimental-strip-types test/arnav.test.mts

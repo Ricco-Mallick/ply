@@ -84,3 +84,38 @@ def test_walkcheck_follows_the_viewer(value, expect):
     ok, _, _ = walkcheck.standable(grid, meta)
     assert bool(ok[20, 20]) is expect                          # the middle of a 2 x 2 m patch
     assert not ok[0, 0]                                         # the rim reaches outside the grid: blocked
+
+
+def test_the_grid_covers_every_frame_but_not_a_stray_one():
+    """The 1-99 % box of the points left the first 16 frames of the classroom block outside the grid (job 6efa)."""
+    rng = np.random.default_rng(2)
+    pts = np.c_[rng.uniform(0, 4, 4000), rng.uniform(0.3, 1.5, 4000), rng.uniform(0, 4, 4000)]
+    cams = np.c_[np.linspace(1, 6.5, 40), np.full(40, 1.45), np.full(40, 2.0)]   # the walk goes on 2.5 m past the points
+    grid, meta = occupancy.build_grid(pts, cams)
+    walk = walkcheck.check(grid, meta, cams[0, [0, 2]], cams[:, [0, 2]])
+    assert meta["origin"][0] + meta["width"] * meta["cellSize"] >= 6.5 + 0.5 - 1e-9 and walk["cameras"] == 1.0
+    stray = np.vstack([cams, [[40.0, 1.45, 2.0]]])                                # a registration 36 m out
+    grid2, meta2 = occupancy.build_grid(pts, stray)
+    assert meta2["width"] == meta["width"]
+
+
+@pytest.mark.parametrize("cell", [0.1, 0.05])
+def test_the_walker_fits_all_along_a_walk_that_sways_between_benches(cell):
+    """A passage 0.6 m wide between two blocks of benches, walked with the camera swaying 6 cm either side: at the old
+    0.2 m corridor the 0.44 m walker did not fit along the walk; at WALKED_RADIUS it fits at every frame."""
+    rng = np.random.default_rng(3)
+    side = lambda z0, z1: np.c_[rng.uniform(0, 6, 6000), rng.uniform(0.4, 0.8, 6000), rng.uniform(z0, z1, 6000)]
+    floor = np.c_[rng.uniform(0, 6, 3000), np.zeros(3000), rng.uniform(1.7, 2.3, 3000)]
+    x = np.linspace(0.3, 5.7, 60)
+    cams = np.c_[x, np.full(60, 1.45), 2.0 + 0.06 * np.sin(x * 3.0)]
+    pts = np.vstack([side(0.5, 1.7), side(2.3, 3.5), floor])
+
+    def fit_share(radius):
+        grid, meta = occupancy.build_grid(pts, cams, cell=cell, path_radius=radius)
+        from plypipe import gridreview
+        return gridreview.fits(grid, meta, cams[:, 0], cams[:, 2]).mean(), grid, meta
+
+    old, _, _ = fit_share(0.2)
+    new, grid, meta = fit_share(occupancy.WALKED_RADIUS)
+    assert old < 1.0 and new == 1.0
+    assert grid[occupancy.world_to_cell(meta, 3.0, 1.2)] == occupancy.BLOCKED       # the benches stay

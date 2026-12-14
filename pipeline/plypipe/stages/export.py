@@ -22,6 +22,10 @@ model's own depth (plypipe.dense, stages/occupancy.from_depth), with the camera 
 nothing, and replaces that grid unless fewer capture positions are walkable on it. On the chapel it blocks the pews the
 sparse grid let a walker cross, in 25 s (docs/EXPERIMENTS.md). A failure there is a warning and the grid stays as it was.
 
+With --label-v2 the label stage's saved masks are lifted again on the cleaned model's depth (stages/label.relift):
+boxes from the surfaces the masks cover instead of the camera solve's few points, kept where the views that should see
+an object found it. Without a GPU the label stage's places stay.
+
 Last, plypipe.topview renders the cleaned model from above (topview.webp, recorded as scene.json's `topview` block)
 for the viewer's minimap. Failing to do so is a warning, never a failed export.
 
@@ -416,7 +420,9 @@ def run_stage(ctx: Ctx) -> dict:
     needed_src.unlink(missing_ok=True)
     update_scene(ctx, {"splat": {"file": "scene.spz", "lite": "scene_lite.spz", "format": "spz"}})
     walk_grid = _dense_occupancy(ctx, cleaned, holdout, aa) if ctx.opt("dense_occupancy") else None
+    relabel = _relift_labels(ctx, cleaned if cleaned.exists() else ply)
     layout = _dense_layout(ctx) if walk_grid else None
+    floor_vote = _floor_vote(ctx, cleaned) if ctx.opt("floor_vote", False) else None
     top = _topview(ctx, cleaned if cleaned.exists() else full)
     held = _heldout(ctx, holdout)
     return {"spz": full.name, "spzMB": round(full.stat().st_size / 2**20, 2), "lite": lite.name, "liteMB": round(lite.stat().st_size / 2**20, 2),
@@ -428,7 +434,8 @@ def run_stage(ctx: Ctx) -> dict:
             **({"roomCrop": room_crop} if room_crop else {}),
             "shRestore": sh, **({"shippedEval": shipped} if shipped else {}),
             **({"cleanupChoice": choice} if choice else {}), **({"topview": top} if top else {}), **({"heldOut": held} if held else {}), **({"floorFill": filled} if filled else {}),
-            **({"denseOccupancy": walk_grid} if walk_grid else {}), **({"denseLayout": layout} if layout else {})}
+            **({"denseOccupancy": walk_grid} if walk_grid else {}), **({"denseLayout": layout} if layout else {}),
+            **({"floorVote": floor_vote} if floor_vote else {}), **({"labels": relabel} if relabel else {})}
 
 
 def _dense_occupancy(ctx: Ctx, ply: Path, holdout: int, aa: bool) -> dict:
@@ -454,6 +461,39 @@ def _dense_occupancy(ctx: Ctx, ply: Path, holdout: int, aa: bool) -> dict:
     else:
         ctx.log.emit("export", "warn", f"walking grid from depth not used: {out['why']}")
     return {**out, "seconds": round(time.time() - t0, 1)}
+
+
+def _floor_vote(ctx: Ctx, ply: Path) -> dict:
+    """--floor-vote: unknown cells of the walking grid that the footage shows as floor become free (plypipe.floorvote),
+    after the grid from depth. Whatever goes wrong in it, the grid stays as it was."""
+    t0 = time.time()
+    try:
+        from plypipe import floorvote
+        out = floorvote.run(ctx, ply if ply.exists() else None)
+    except Exception as e:
+        out = {"used": False, "why": f"failed: {str(e)[-160:]}"}
+    if out.get("used"):
+        ctx.log.emit("export", "progress", f"floor vote: {out['freed']} unknown cells seen as floor freed from {out['views']} views "
+                     f"({out['keptByColumn']} kept back by points above them), capture positions {out['walk']['cameras'] or 0:.0%} walkable")
+    else:
+        ctx.log.emit("export", "warn", f"floor vote not used: {out.get('why')}")
+    return {**out, "seconds": round(time.time() - t0, 1)}
+
+
+def _relift_labels(ctx: Ctx, ply: Path) -> dict | None:
+    """--label-v2: the label stage's masks lifted again on this model's depth (stages/label.relift). Whatever goes wrong,
+    the label stage's places stay and the export stands."""
+    from plypipe.stages import label
+    try:
+        out = label.relift(ctx, ply)
+    except Exception as e:
+        ctx.log.emit("export", "warn", f"labels not lifted on depth: {str(e)[-160:]}")
+        return {"used": "sparse", "why": f"failed: {str(e)[-160:]}"}
+    if out and out.get("used") == "depth":
+        ctx.log.emit("export", "progress", f"labels on depth: {out['objects']} places from {out['detections']} detections in {out['frames']} frames, {out['seconds']} s")
+    elif out:
+        ctx.log.emit("export", "warn", f"labels stay as the label stage placed them: {out.get('why')}")
+    return out
 
 
 def _tsdf_mesh(ctx: Ctx, fusion) -> dict:
