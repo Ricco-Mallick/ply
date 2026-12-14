@@ -72,3 +72,39 @@ const near = (a: number, b: number, eps: number, msg = '') => assert.ok(Math.abs
   const plan = planLineUp(t, 3); assert.equal(plan.ask.length, 3); assert.equal(plan.ask.length + plan.spare.length, t.length);
 }
 console.log('arnav: all passed');
+
+// --- several floors (manifest levels): routes over the stairs, heights to draw at, the floor from the phone's height
+import { test } from 'node:test';
+import { floorFromHeight, pointHeight, routeFloors, routeOnFloor, type NavFloor } from '../src/arnav/floors.ts';
+
+const straight = (a: V2, b: V2): V2[] => [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b];
+const floor2 = (i: number, y: number, plan = true): NavFloor => ({ index: i, name: i ? 'First floor' : 'Ground floor', floorY: y, grid: null, plan: plan ? straight : null, free: null });
+const stairs = [{ from: 0, to: 1, path: [[4, 0, 0], [5, 1.5, 0], [6, 3, 0]] as [number, number, number][] }];
+
+test('a route to another floor walks to the stairs, climbs them at their own height and carries on', () => {
+  const F = [floor2(0, 0), floor2(1, 3)];
+  const r = routeFloors(F, stairs, { level: 0, at: [0, 0] }, { level: 1, at: [10, 0] })!;
+  assert.deepEqual(r.map(p => p.level), [0, 0, 0, -1, -1, -1, 1, 1, 1]);
+  assert.deepEqual(r.map(p => pointHeight(F, p)), [0, 0, 0, 0, 1.5, 3, 3, 3, 3]);
+  const down = routeFloors(F, stairs, { level: 1, at: [10, 0] }, { level: 0, at: [0, 0] })!;
+  assert.deepEqual(down.filter(p => p.level < 0).map(p => p.y), [3, 1.5, 0]);  // the same stairs, walked down
+  assert.equal(routeFloors(F, [], { level: 0, at: [0, 0] }, { level: 1, at: [10, 0] }), null);  // no stairs: no route
+  assert.equal(routeFloors([floor2(0, 0), floor2(1, 3, false)], stairs, { level: 0, at: [0, 0] }, { level: 1, at: [10, 0] }), null);
+});
+
+test('each floor\'s map shows its own part of the route and the stairs that touch it', () => {
+  const F = [floor2(0, 0), floor2(1, 3)];
+  const r = routeFloors(F, stairs, { level: 0, at: [0, 0] }, { level: 1, at: [10, 0] })!;
+  assert.deepEqual(routeOnFloor(r, 0), [[[0, 0], [2, 0], [4, 0], [4, 0], [5, 0], [6, 0]]]);
+  assert.deepEqual(routeOnFloor(r, 1), [[[4, 0], [5, 0], [6, 0], [6, 0], [8, 0], [10, 0]]]);
+});
+
+test('the floor follows the phone up the stairs, and a phone lowered to aim does not drop it a floor', () => {
+  const F = [floor2(0, 0), floor2(1, 3)];
+  assert.equal(floorFromHeight(F, 0, 1.4, 1.4, 0), 0);
+  assert.equal(floorFromHeight(F, 0, 1.4, 2.9, 0), 0);   // half way up the stairs
+  assert.equal(floorFromHeight(F, 0, 1.4, 4.3, 0), 1);   // up there
+  assert.equal(floorFromHeight(F, 0, 1.4, 3.8, 1), 1);   // on the first floor, phone lowered 0.6 m to aim at the floor
+  assert.equal(floorFromHeight(F, 0, 1.4, 1.5, 1), 0);   // back down
+  assert.equal(floorFromHeight([floor2(0, 0)], 0, 1.4, 9, 0), 0);  // one floor: nothing to follow
+});

@@ -3,9 +3,10 @@
    you (with the way the phone faces), the route and the destination. Twin -z is up. */
 import { useEffect, useMemo, useRef } from 'react';
 import type { ArNav } from './nav';
+import { routeOnFloor } from './floors';
 
 export function MiniMap({ nav, small = false }: { nav: ArNav; small?: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null), g = nav.data.grid;
+  const ref = useRef<HTMLCanvasElement>(null), g = nav.grid;  // several floors: the one the phone is on
   // the floor, drawn once
   const floor = useMemo(() => {
     if (!g) return null; const { width: w, height: h } = g.meta, c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -22,8 +23,8 @@ export function MiniMap({ nav, small = false }: { nav: ArNav; small?: boolean })
     if (nav.phase === 'align') {
       nav.ask.forEach((t, i) => dot(P(t.x, t.z), i === nav.pairs.length ? 7 + 2 * Math.sin(performance.now() / 200) : 4, i < nav.pairs.length ? '#5CE1E6' : i === nav.pairs.length ? '#FF6B00' : '#8892a6', i === nav.pairs.length ? '#fff' : ''));
     }
-    if (nav.route && nav.route.length > 1) { x.beginPath(); nav.route.forEach((q, i) => { const p = P(q[0], q[1]); if (i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.strokeStyle = '#FF6B00'; x.lineWidth = 3; x.lineJoin = 'round'; x.stroke(); }
-    if (nav.dest) dot(P(nav.dest.p[0], nav.dest.p[2]), 5, '#FFB15C', '#fff');
+    for (const seg of nav.floorRoute ? routeOnFloor(nav.floorRoute, nav.level) : nav.route && nav.route.length > 1 ? [nav.route] : []) { x.beginPath(); seg.forEach((q, i) => { const p = P(q[0], q[1]); if (i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.strokeStyle = '#FF6B00'; x.lineWidth = 3; x.lineJoin = 'round'; x.stroke(); }
+    if (nav.dest && (nav.destFloor === null || nav.destFloor === nav.level)) dot(P(nav.dest.p[0], nav.dest.p[2]), 5, '#FFB15C', '#fff');
     if (nav.me && nav.fit) {
       const p = P(nav.me[0], nav.me[1]), a = nav.meYaw, fx = -Math.sin(a), fz = -Math.cos(a);
       x.beginPath(); x.moveTo(p[0], p[1]); x.arc(p[0], p[1], 22, Math.atan2(fz, fx) - .45, Math.atan2(fz, fx) + .45); x.closePath(); x.fillStyle = 'rgba(92,225,230,.28)'; x.fill();

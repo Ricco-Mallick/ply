@@ -7,6 +7,7 @@ import { Navigator } from '../lab/places';
 import { RADIUS } from '../walk/walker';
 import type { V2 } from './align';
 import type { NavData, NavPlace } from './nav';
+import type { NavFloor } from './floors';
 
 export async function loadNavData(): Promise<NavData> {
   const { manifest, base } = await loadManifest();
@@ -20,5 +21,20 @@ export async function loadNavData(): Promise<NavData> {
   const free = nav ? (x: number, z: number): V2 | null => { const c = nav.nearestFree(x, z, nav.need(0, Math.SQRT1_2, 1)); return c ? nav.pos(c[0], c[1]) : null; } : null;
   const s = manifest.start?.position; let start: V2 = s ? [s[0], s[2]] : [0, 0];
   if (free) start = free(start[0], start[1]) ?? start;
-  return { manifest, base, floorY, grid, places, plan, free, start, startYaw: manifest.start?.yaw ?? 0 };
+  // several floors (manifest levels): each its own grid and planner; the stairs join them. The floor at the manifest's
+  // floor height is the one the line-up starts on, and stands in for `grid` so a single-floor reader sees no change.
+  let floors: NavFloor[] | undefined, startFloor = 0;
+  if (manifest.levels && manifest.levels.length > 1) {
+    floors = await Promise.all(manifest.levels.map(async L => {
+      let g: OccupancyGrid | null = null;
+      try { g = (await OccupancyGrid.load(base, L.occupancy)).grid; } catch { g = null; }
+      const n = g ? new Navigator(g, RADIUS) : null;
+      return { index: L.index, name: L.name, floorY: L.floorY, spawn: L.spawn, grid: g,
+        plan: n ? (a: V2, b: V2) => n.route(a, b) : null,
+        free: n ? (x: number, z: number): V2 | null => { const c = n.nearestFree(x, z, n.need(0, Math.SQRT1_2, 1)); return c ? n.pos(c[0], c[1]) : null; } : null };
+    }));
+    startFloor = Math.max(0, floors.findIndex(L => Math.abs(L.floorY - floorY) < 1e-3));
+  }
+  return { manifest, base, floorY, grid, places, plan, free, start, startYaw: manifest.start?.yaw ?? 0,
+    ...(floors ? { floors, stairs: manifest.stairs ?? [], startFloor } : {}) };
 }

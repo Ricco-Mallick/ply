@@ -50,3 +50,6 @@ html, body { margin: 0; height: 100%; background: var(--bg, #070B14); color: var
 .an-ui.sim .an-stick { display: block; }
 .an-stick i { position: absolute; left: 33px; top: 33px; width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,.7); pointer-events: none; }
 .an-stick span { position: absolute; top: 102px; left: -10px; width: 140px; color: var(--muted, #9aa3b5); font-size: 9px; }
+.an-floors { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.an-floors button { height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.08); color: #fff; font: 500 13px var(--font-body, system-ui); }
+.an-floors button[aria-pressed="true"] { background: var(--accent, #FF6B00); color: #0B1220; border-color: transparent; }

@@ -97,6 +97,7 @@ function Live({ nav, onLeave }: { nav: ArNav; onLeave: () => void }) {
         <div className="an-card">
           <span className="mono">Line up · {nav.pairs.length + 1} of {nav.ask.length}</span>
           <b>{t.name}</b><span>{t.hint}{nav.mode === 'lite' ? ' Stand still while you aim at all three.' : ''}</span>
+          {nav.floors && nav.pairs.length === 0 && <Floors nav={nav} label="Which floor are you on?" />}
           {nav.lock && <span className="mono an-muted">Or point at a printed Ply sheet: {nav.lock.state === 'seen' ? 'found, hold still' : 'looking'}</span>}
           <MiniMap nav={nav} />
           {nav.warning && <p className="an-warn">{nav.warning}</p>}
@@ -119,6 +120,8 @@ function Live({ nav, onLeave }: { nav: ArNav; onLeave: () => void }) {
           <div className="an-bottom">
             <MiniMap nav={nav} small />
             <div className="an-col">
+              {nav.floors && nav.destFloor !== null && nav.destFloor !== nav.level && <span className="mono an-muted">{nav.dest?.name} is on {nav.floors[nav.destFloor]?.name}: follow the line to the stairs</span>}
+              {nav.floors && <Floors nav={nav} label="You are on" />}
               <button className="an-btn ghost" onClick={() => nav.stopRoute()}>Change place</button>
               <button className="an-btn ghost" onClick={() => nav.realign()}>Line up again</button>
             </div>
@@ -136,13 +139,28 @@ function Pick({ nav }: { nav: ArNav }) {
   return (
     <div className="an-card pick">
       <span className="mono">Lined up. Where to?</span>
+      {nav.floors && <Floors nav={nav} label="You are on" />}
       <input className="an-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search: blackboard, door, desk…" aria-label="Search places" />
       {nav.warning && <p className="an-warn">{nav.warning}</p>}
       <div className="an-hits">
-        {hits.map((p: NavPlace) => <button key={p.id} onClick={() => nav.go(p)}><b>{p.name}</b>{nav.me && <span className="mono">{Math.hypot(p.p[0] - nav.me[0], p.p[2] - nav.me[1]).toFixed(1)} m</span>}</button>)}
+        {hits.map((p: NavPlace) => <button key={p.id} onClick={() => nav.go(p)}><b>{p.name}</b>{nav.floors && nav.floorOf(p) !== nav.level
+          ? <span className="mono">{nav.floors[nav.floorOf(p)]?.name}</span>
+          : nav.me && <span className="mono">{Math.hypot(p.p[0] - nav.me[0], p.p[2] - nav.me[1]).toFixed(1)} m</span>}</button>)}
         {!hits.length && <span className="an-muted">No place matches "{q}".</span>}
       </div>
       <button className="an-btn ghost" onClick={() => nav.realign()}>Line up again</button>
+    </div>
+  );
+}
+
+/** Several floors: which one the person is on. World AR follows the phone's height by itself; this corrects it, and
+    before lining up it picks the spots to aim at. */
+function Floors({ nav, label }: { nav: ArNav; label: string }) {
+  const F = nav.floors; if (!F) return null;
+  return (
+    <div className="an-floors" role="group" aria-label={label}>
+      <span className="mono an-muted">{label}</span>
+      {F.map((L, i) => <button key={L.index} aria-pressed={i === nav.level} onClick={() => nav.setFloor(i)}>{L.name}</button>)}
     </div>
   );
 }
