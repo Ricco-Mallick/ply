@@ -113,16 +113,28 @@ def cut(ctx, clip_path: Path, gap: dict, rate: float, index: dict[str, dict], fr
     long_side = int(ctx.opt("long_side") or (plan.read(ctx.out).get("input") or {}).get("longSideUsed") or max(shape))
     tm = None if ctx.opt("no_tonemap") else fr.tonemap_filter(fr.probe_video(clip_path)["color"])
     cand_rate = rate * OVERSAMPLE
-    lo = max(0.0, gap["t0"])
+    # decode only the seconds that can give a wanted frame, one cut per run of them: a gap that spans a skipped part of
+    # the walk (capture.json exclude) would otherwise decode all of it at the candidate rate and throw it away
+    runs, cur = [], [wanted[0]]
+    for t in wanted[1:]:
+        if t - cur[-1] > 2.5 / rate:
+            runs.append(cur)
+            cur = []
+        cur.append(t)
+    runs.append(cur)
     with tempfile.TemporaryDirectory(dir=ctx.out) as tmp:
-        raw = Path(tmp)
-        # -ss before -i seeks to the keyframe and decodes from there: frame k of the output is at lo + k / cand_rate
-        run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{lo:.3f}", "-i", str(clip_path),
-             "-t", f"{gap['t1'] - lo:.3f}",
-             "-vf", f"fps={cand_rate:.4f},{fr._scale_filter(long_side)}" + (f",{tm}" if tm else ""), "-q:v", "2",
-             str(raw / "%06d.jpg")], ctx, "sfm")
-        files = sorted(raw.glob("*.jpg"))
-        cands = [(lo + k / cand_rate, f) for k, f in enumerate(files)]
+        cands = []
+        for r, ts in enumerate(runs):
+            lo = max(0.0, gap["t0"], ts[0] - 1.0 / rate)
+            hi = min(gap["t1"], ts[-1] + 1.0 / rate)
+            raw = Path(tmp) / f"run{r}"
+            raw.mkdir()
+            # -ss before -i seeks to the keyframe and decodes from there: frame k of the output is at lo + k / cand_rate
+            run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{lo:.3f}", "-i", str(clip_path),
+                 "-t", f"{hi - lo:.3f}",
+                 "-vf", f"fps={cand_rate:.4f},{fr._scale_filter(long_side)}" + (f",{tm}" if tm else ""), "-q:v", "2",
+                 str(raw / "%06d.jpg")], ctx, "sfm")
+            cands += [(lo + k / cand_rate, f) for k, f in enumerate(sorted(raw.glob("*.jpg")))]
         out = []
         for t in wanted:
             near = [(ct, f) for ct, f in cands if abs(ct - t) <= 0.5 / rate]
