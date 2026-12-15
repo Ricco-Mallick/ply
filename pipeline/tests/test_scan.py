@@ -51,6 +51,29 @@ def test_register_recovers_turn_scale_and_offset_with_an_extra_room():
 
 
 @pytest.mark.slow
+def test_register_finds_floors_at_different_heights():
+    """The two floor fits found different floors (a raked room): the video sits 0.8 m off the scan vertically."""
+    rng = np.random.default_rng(2)
+    sc = room(rng)
+    true = scan._similarity(1.02, scan._yaw(-63.0), np.array([0.4, 0.8, 1.1]))   # video -> scan
+    inv = np.linalg.inv(true)
+    video = geometry.apply(inv, sc[rng.choice(len(sc), 30_000, replace=False)]) + rng.normal(0, 0.012, (30_000, 3))
+    T, rep = scan.register(video, sc, scales=scan.SCALES_MARKER)
+    assert T is not None, rep.get("refused")
+    probe = np.array([[1.0, 1.0, 1.0], [6.0, 2.0, 5.0]])
+    assert np.abs(geometry.apply(T, geometry.apply(inv, probe)) - probe).max() < 0.03
+    assert abs(rep["scale"] - 1.02) < 0.01 and abs(rep["start"]["floorShiftM"] - 0.8) < 0.3
+
+
+def test_floor_offset_lines_up_the_height_histograms():
+    rng = np.random.default_rng(3)
+    sc = room(rng, step=0.06)
+    assert abs(scan.floor_offset(sc - [0, 0.8, 0], sc) - 0.8) < 0.051
+    assert abs(scan.floor_offset(sc, sc)) < 0.051
+    assert scan.floor_offset(sc + [50, 0, 0], sc) == 0.0   # no overlap from above
+
+
+@pytest.mark.slow
 def test_register_refuses_a_different_place():
     rng = np.random.default_rng(1)
     sc = room(rng)

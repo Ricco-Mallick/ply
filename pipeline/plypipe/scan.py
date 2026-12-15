@@ -12,6 +12,10 @@ scan goes into the same kind of frame through plypipe.lidar_splat.align, so it l
    scale are searched (4 deg, 3 %), the offset comes from correlating the two top-down density images (points between
    knee and head height: walls and furniture, not the floor), and the best candidates are refined by trimmed ICP
    against the scan, video points outside the scanned area ignored (the videos may cover rooms the scanner never saw).
+   Both floors sit at y = 0 only when both floor fits found the same floor. On a raked or stepped floor they may not
+   (15 Dec auditorium: 0.8 m apart, and ICP from y = 0 settled on a wrong fit at scale 0.69), so each candidate also
+   starts from the vertical shift that lines up the two height histograms where they overlap. When the marker sheet
+   set the video's scale, only a few per cent of scale is left to find and the search stays near 1.
 2. gate: the fit is used only if the video points inside the scanned area sit on the scan (median distance and share
    within 5 cm) and the scale stayed sensible. Otherwise the run says why and goes on video-only: a misregistered depth
    loss is worse than none.
@@ -36,9 +40,13 @@ VOXEL = 0.02            # scan points kept for registration, depth and the train
 BAND = (0.25, 2.2)      # heights (m) whose top-down density is correlated: furniture and walls, not floor or ceiling
 CELL = 0.2              # top-down raster cell (m): a coarse search, ICP does the fine work
 SCALES = (0.7, 1.4, 0.03)
+SCALES_MARKER = (0.9, 1.1, 0.02)   # the video's scale came from the printed sheet
+ICP_SAMPLE = 40_000            # video points for the candidate fits; the winner is refined on all of them
 YAW_STEP = 4.0
 GATE_MEDIAN_M = 0.05
 GATE_SHARE = 0.5        # inside-the-scan video points within 5 cm of it
+MAX_TILT = 3.0
+MAX_TILT_TIGHT, TIGHT_MEDIAN_M = 6.0, 0.03   # a raked floor levels the video a few degrees off; a tight fit vouches for it
 DEPTH_DOWN = 6          # depth maps at a sixth of the view (they ride in the checkpoint: ~1300 views)
 AGREE = 0.05            # a view's own track points vs the scan depth, median relative difference
 RANGE_M = (0.2, 15.0)
@@ -172,23 +180,54 @@ def icp(video: np.ndarray, scan: np.ndarray, T0: np.ndarray, iters: int = 40, tr
                "scale": round(s, 4), "tiltDeg": round(tilt, 2)}
 
 
-def register(video: np.ndarray, scan: np.ndarray, log=None) -> tuple[np.ndarray | None, dict]:
-    """Video points (scene frame of the video's own align) -> T onto the scan's scene frame, or None and why."""
+def floor_offset(video: np.ndarray, scan: np.ndarray, cell: float = CELL, bin_m: float = 0.05) -> float:
+    """Vertical shift (m) to add to the video points (already turned, scaled and slid onto the scan) so that the two
+    height histograms line up, counting only the columns both occupy from above. 0 when they hardly overlap."""
+    lo = np.minimum(video[:, [0, 2]].min(0), scan[:, [0, 2]].min(0))
+    hi = np.maximum(video[:, [0, 2]].max(0), scan[:, [0, 2]].max(0))
+    shape = tuple(np.floor((hi - lo) / cell).astype(int) + 1)
+    ij = lambda p: tuple(np.floor((p[:, [0, 2]] - lo) / cell).astype(int).T)
+    occ_v, occ_s = np.zeros(shape, bool), np.zeros(shape, bool)
+    occ_v[ij(video)] = True
+    occ_s[ij(scan)] = True
+    both = occ_v & occ_s
+    pv, ps = video[both[ij(video)], 1], scan[both[ij(scan)], 1]
+    if len(pv) < 200 or len(ps) < 200:
+        return 0.0
+    bins = np.arange(min(pv.min(), ps.min()) - 3.0, max(pv.max(), ps.max()) + 3.0 + bin_m, bin_m)
+    hv = np.histogram(pv, bins)[0].astype(np.float64)
+    hs = np.histogram(ps, bins)[0].astype(np.float64)
+    corr = np.correlate(hs / hs.sum(), hv / hv.sum(), "full")
+    return float((int(np.argmax(corr)) - (len(hv) - 1)) * bin_m)
+
+
+def register(video: np.ndarray, scan: np.ndarray, log=None, scales=SCALES) -> tuple[np.ndarray | None, dict]:
+    """Video points (scene frame of the video's own align) -> T onto the scan's scene frame, or None and why.
+    scales: the (low, high, step) scale search; SCALES_MARKER when the marker sheet already set the video's scale."""
     from scipy.spatial import cKDTree
+    from plypipe import geometry
     t0 = time.time()
+    rng = np.random.default_rng(0)
     if len(video) > 200_000:
-        video = video[np.random.default_rng(0).choice(len(video), 200_000, replace=False)]
-    cands = coarse(video, scan)
+        video = video[rng.choice(len(video), 200_000, replace=False)]
+    sample = video[rng.choice(len(video), ICP_SAMPLE, replace=False)] if len(video) > ICP_SAMPLE else video
+    cands = coarse(video, scan, scales=scales)
     tree = cKDTree(scan)
     tried = []
     for c in cands:
         T0 = _similarity(c["s"], _yaw(c["yaw"]), c["t"])
-        T, fit = icp(video, scan, T0, tree=tree)
-        tried.append((T, {**fit, "start": {"scale": round(c["s"], 3), "yawDeg": c["yaw"], "score": round(c["score"], 1)}}))
-        if log:
-            log(f"scan registration: start yaw {c['yaw']:.0f} deg scale {c['s']:.3f} -> median {fit['medianM'] * 100:.1f} cm, "
-                f"{fit['within5cm']:.0%} within 5 cm")
+        dy = floor_offset(geometry.apply(T0, sample), scan)
+        for d in ((0.0, dy) if abs(dy) >= 0.1 else (0.0,)):
+            T, fit = icp(sample, scan, _similarity(c["s"], _yaw(c["yaw"]), c["t"] + np.array([0.0, d, 0.0])), tree=tree)
+            tried.append((T, {**fit, "start": {"scale": round(c["s"], 3), "yawDeg": c["yaw"], "floorShiftM": round(d, 2),
+                                               "score": round(c["score"], 1)}}))
+            if log:
+                log(f"scan registration: start yaw {c['yaw']:.0f} deg scale {c['s']:.3f} floor shift {d:+.2f} m -> "
+                    f"median {fit['medianM'] * 100:.1f} cm, {fit['within5cm']:.0%} within 5 cm")
     tried.sort(key=lambda r: (-r[1]["within5cm"], r[1]["medianM"]))
+    if sample is not video:  # the winner, refined on every video point
+        T, fit = icp(video, scan, tried[0][0], tree=tree)
+        tried[0] = (T, {**fit, "start": tried[0][1]["start"]})
     T, fit = tried[0]
     rep = {**fit, "candidates": [r[1] for r in tried], "seconds": round(time.time() - t0, 1)}
     why = []
@@ -198,9 +237,9 @@ def register(video: np.ndarray, scan: np.ndarray, log=None) -> tuple[np.ndarray 
         why.append(f"median distance {fit['medianM'] * 100:.1f} cm > {GATE_MEDIAN_M * 100:.0f} cm")
     if fit["within5cm"] < GATE_SHARE:
         why.append(f"{fit['within5cm']:.0%} within 5 cm < {GATE_SHARE:.0%}")
-    if not (SCALES[0] <= fit["scale"] <= SCALES[1]):
-        why.append(f"scale {fit['scale']:.3f} outside {SCALES[0]}-{SCALES[1]}")
-    if fit["tiltDeg"] > 3:
+    if not (scales[0] <= fit["scale"] <= scales[1]):
+        why.append(f"scale {fit['scale']:.3f} outside {scales[0]}-{scales[1]}")
+    if fit["tiltDeg"] > (MAX_TILT_TIGHT if fit["medianM"] <= TIGHT_MEDIAN_M else MAX_TILT):
         why.append(f"tilted {fit['tiltDeg']:.1f} deg")
     if len(tried) > 1 and tried[1][1]["within5cm"] > 0.9 * fit["within5cm"] and abs(
             (tried[1][1]["start"]["yawDeg"] - fit["start"]["yawDeg"] + 180) % 360 - 180) > 30:
@@ -337,7 +376,8 @@ def fuse(ctx, aligned, T: np.ndarray, info: dict, good: np.ndarray) -> tuple[np.
         ctx.log.emit("align", "warn", f"scan not used: could not load it ({type(e).__name__}: {str(e)[:200]})")
         return T, info, {"used": False, "refused": f"load: {str(e)[:200]}"}
     video = aligned.xyz[good] if good.sum() >= 200 else aligned.xyz
-    Treg, rep = register(np.asarray(video, float), sc["points"].astype(np.float64), emit)
+    scales = SCALES_MARKER if info.get("scaleSource") == "marker" else SCALES
+    Treg, rep = register(np.asarray(video, float), sc["points"].astype(np.float64), emit, scales=scales)
     rep = {"used": Treg is not None, "scan": sc["info"], **rep}
     if Treg is None:
         ctx.log.emit("align", "warn", f"scan not used, training on the video alone: {rep['refused']}")
