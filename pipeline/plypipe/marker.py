@@ -168,17 +168,22 @@ def placements(items: list[tuple[int, np.ndarray, np.ndarray]]) -> list[dict]:
                 break
         else:
             spots.append({"obs": obs, "loc": loc, "first": p[0][0]})
+    unplaced = 0
     for first, obs in short:
         for sp in spots:
             if _fits(sp["loc"]["corners"], obs):
                 sp["obs"] += obs
                 sp["loc"] = locate(sp["obs"]) or sp["loc"]
                 break
+        else:
+            unplaced += len(obs)
     if not spots:   # no pass holds alone (a few photos per pass): all sightings together, as one placement
         obs = [(P, uv) for _, P, uv in items]
         loc = locate(obs)
         spots = [{"obs": obs, "loc": loc, "first": items[0][0]}] if loc else []
     spots.sort(key=lambda sp: (-sp["loc"]["views"], sp["first"]))
+    if spots:
+        spots[0]["unplaced"] = unplaced
     return spots
 
 
@@ -218,12 +223,15 @@ def find(model: colmap_txt.Model, images: Path, size_m: float = SIZE_M, log=None
                  for sp in spots[1:]]
         rec = {"id": mid, "sizeM": size_m, "frames": len(items), "views": got["views"], "reprojPx": got["reprojPx"], **q,
                "sideModel": round(side, 6), "scale": round(scale, 6), "ok": ok, "cornersModel": got["corners"].round(6).tolist(),
-               "moved": moved}
+               "moved": moved, "unplaced": spots[0].get("unplaced", 0)}
         if log:
             log(f"marker {mid}: {got['views']} views, {got['reprojPx']} px, sides within {q['sideSpread'] * 100:.1f} %"
                 + ("" if ok else " (rejected: not square or not flat)"))
             for m in moved:
                 log(f"marker {mid}: also seen {m['offsetM']:.2f} m away in {m['views']} views (the sheet moved): left out")
+            if rec["unplaced"]:
+                log(f"marker {mid}: {rec['unplaced']} more sighting(s) fit neither this spot nor another one (moved, or a "
+                    "badly placed frame): left out")
         out.append(rec)
     out.sort(key=lambda r: (-r["ok"], -r["views"]))
     return out
