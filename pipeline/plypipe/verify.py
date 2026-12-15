@@ -37,10 +37,15 @@ WARN_PATCH_SHARE = 0.05   # share of held-out tiles more than 4 dB under their v
 
 
 def _views_per_second(frames: dict) -> float | None:
-    clips = frames.get("clips") or []
-    seconds = sum(float(c.get("durationSec") or 0) for c in clips) if clips else float(frames.get("durationSec") or 0)
+    seconds = used_seconds(frames)
     kept = int(frames.get("kept") or 0)
     return round(kept / seconds, 3) if seconds else None
+
+
+def used_seconds(frames: dict) -> float:
+    """Seconds of footage the frames came from: the clips' length minus the spans the user left out."""
+    clips = frames.get("clips") or [frames]
+    return sum(max(0.0, float(c.get("durationSec") or 0) - float(c.get("excludedSec") or 0)) for c in clips)
 
 
 def view_floors(plan: dict | None) -> tuple[float, float, float | None]:

@@ -204,3 +204,13 @@ def test_colour_summary_and_missing_probe_tags():
     clips = [{"file": "a", "color": frames._color_of({"color_transfer": "smpte2084"})}, {"file": "b", "color": frames._color_of({})},
              {"file": "c", "color": frames._color_of({"color_transfer": "unknown"})}]
     assert frames.color_summary(clips) == {"colorTransfers": {"smpte2084": 1, "unknown": 2}, "hdrClips": ["a"]}
+
+
+def test_select_sharpest_ignores_left_out_spans_for_the_median():
+    """A dim room after a bright corridor the user left out: the corridor must not make the room look blurry."""
+    scores = [100.0] * 40 + [14.0, 15.0, 13.0, 12.0] * 10   # 10 bright windows (left out), then 10 dim ones
+    skip = lambda i: i < 40
+    keep = frames.select_sharpest(scores, 4, skip=skip)
+    assert len(keep) == 10 and all(i >= 40 for i in keep)
+    # without the skip the bright windows set the median and most dim windows drop (2 in every 3)
+    assert len([i for i in frames.select_sharpest(scores, 4) if i >= 40]) < 5

@@ -42,8 +42,8 @@ def refine(report: dict, args: list[str], plan: dict | None = None) -> tuple[lis
     notes: list[str] = []
     force = "frames"
     frames = report.get("frames") or {}
-    clips = frames.get("clips") or []
-    seconds = sum(float(c.get("durationSec") or 0) for c in clips) if clips else float(frames.get("durationSec") or 0)
+    from plypipe.verify import used_seconds
+    seconds = used_seconds(frames)
     kept = int(frames.get("kept") or 0)
     views = kept / seconds if seconds else None
     planned = ((plan or {}).get("input") or {}).get("keptFps")

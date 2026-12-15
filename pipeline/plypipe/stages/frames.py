@@ -61,15 +61,20 @@ def sharpness(img: np.ndarray) -> float:
     return float(cv2.Laplacian(img, cv2.CV_64F).var())
 
 
-def select_sharpest(scores: list[float], window: int, rel_min: float = 0.35, max_gap: int = 2) -> list[int]:
+def select_sharpest(scores: list[float], window: int, rel_min: float = 0.35, max_gap: int = 2,
+                    skip=None) -> list[int]:
     """Indices to keep: the sharpest per window, minus outliers that are much blurrier than
-    the median of kept frames, never dropping more than `max_gap` windows in a row."""
+    the median of kept frames, never dropping more than `max_gap` windows in a row.
+    skip(i) -> True: frame i is in a span the user left out. Those windows are dropped before the median, so a bright
+    stretch that is not used cannot make the footage that is (a dim room) look blurry."""
     if window < 1:
         raise ValueError("window must be >= 1")
     picks = []
     for start in range(0, len(scores), window):
         seg = scores[start:start + window]
         picks.append(start + int(np.argmax(seg)))
+    if skip is not None:
+        picks = [i for i in picks if not skip(i)]
     if not picks:
         return []
     med = float(np.median([scores[i] for i in picks]))
@@ -330,17 +335,20 @@ def _video_frames(ctx: Ctx, src: Path, out: Path, start: int, fps: float, oversa
         scores.append(sharpness(img))
         if i % 200 == 0:
             ctx.log.emit("frames", "progress", f"{src.name}: scored {i}/{len(files)}", done=i, total=len(files))
-    keep = select_sharpest(scores, oversample)
     rate = fps * oversample  # frame i of the extraction sits at i / rate seconds
     skip = _exclusions(ctx).get(src.name, [])
-    excluded = [i for i in keep if any(a <= i / rate <= b for a, b in skip)]
-    keep = [i for i in keep if i not in excluded]
+    left_out = lambda i: any(a <= i / rate <= b for a, b in skip)
+    keep = select_sharpest(scores, oversample, skip=left_out if skip else None)
+    excluded = [s0 + int(np.argmax(scores[s0:s0 + oversample])) for s0 in range(0, len(scores), oversample)]
+    excluded = [i for i in excluded if left_out(i)] if skip else []
+    excluded_sec = sum(max(0.0, min(b, duration or b) - max(a, 0.0)) for a, b in skip) if skip else 0.0
     for n, i in enumerate(keep):
         shutil.move(str(files[i]), out / f"{start + n:06d}.jpg")
     _note_frames(ctx, [{"frame": f"{start + n:06d}.jpg", "clip": src.name, "t": round(i / rate, 2)} for n, i in enumerate(keep)])
     shutil.rmtree(raw)
     return {"source": "video", "durationSec": duration, "fps": fps, "oversample": oversample,
-            "keptPerSecond": round(len(keep) / duration, 3) if duration else None,
+            "keptPerSecond": round(len(keep) / (duration - excluded_sec), 3) if duration and duration > excluded_sec else None,
+            "excludedSec": round(excluded_sec, 1),
             "decoder": "nvdec" if hw else "cpu", "extracted": len(files), "windows": -(-len(files) // oversample), "kept": len(keep),
             "dropped": -(-len(files) // oversample) - len(keep), "excluded": len(excluded),
             "sharpnessMedian": float(np.median([scores[i] for i in keep])) if keep else 0.0}
