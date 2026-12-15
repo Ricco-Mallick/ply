@@ -1,4 +1,6 @@
 """Printed anchor markers: found in solved frames, placed in 3D, and turned into a scale and an AR anchor."""
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -22,11 +24,12 @@ def _look(c, target):
     return R, -R @ c
 
 
-def _scene(tmp_path, units_per_m=0.37, marker_id=3, n=8):
+def _scene(tmp_path, units_per_m=0.37, marker_id=3, n=8, centre_m=(0.3, 1.4, 2.0), start=0):
     """A marker 0.18 m wide on a wall (z = 2 m, facing -z), in a model whose units are 0.37 of a metre's;
-    n cameras 1.2-2.5 m in front of it at assorted angles. Returns (model, images dir, true corners in model units)."""
+    n cameras 1.2-2.5 m in front of it at assorted angles, frames named from `start`.
+    Returns (model, images dir, true corners in model units)."""
     s = 0.18 * units_per_m
-    centre = np.array([0.3, 1.4, 2.0]) * units_per_m
+    centre = np.array(centre_m) * units_per_m
     C = centre + np.array([[-s / 2, s / 2, 0], [s / 2, s / 2, 0], [s / 2, -s / 2, 0], [-s / 2, -s / 2, 0]])  # TL TR BR BL seen from -z
     C[:, 0] *= -1  # seen from -z, image-right is world -x
     C[:, 0] += 2 * centre[0]
@@ -36,7 +39,7 @@ def _scene(tmp_path, units_per_m=0.37, marker_id=3, n=8):
     K = np.array([[F, 0, W / 2], [0, F, H / 2], [0, 0, 1.0]])
     rng = np.random.default_rng(0)
     imgs = tmp_path / "images"
-    imgs.mkdir()
+    imgs.mkdir(exist_ok=True)
     ims = []
     for i in range(n):
         a = np.radians(-35 + 70 * i / max(1, n - 1))
@@ -47,9 +50,9 @@ def _scene(tmp_path, units_per_m=0.37, marker_id=3, n=8):
         Hm = cv2.getPerspectiveTransform(src, uv)
         img = cv2.warpPerspective(big, Hm, (W, H), borderValue=200)
         img = np.clip(img.astype(float) + rng.normal(0, 3, img.shape), 0, 255).astype(np.uint8)
-        name = f"{i:06d}.jpg"
+        name = f"{start + i:06d}.jpg"
         cv2.imwrite(str(imgs / name), img)
-        ims.append(colmap_txt.Image(i + 1, geometry.mat_to_quat(R), t, 1, name, ""))
+        ims.append(colmap_txt.Image(start + i + 1, geometry.mat_to_quat(R), t, 1, name, ""))
     model = colmap_txt.Model([f"1 PINHOLE {W} {H} {F} {F} {W / 2} {H / 2}"], ims, np.arange(0), np.zeros((0, 3)),
                              np.zeros((0, 3), np.uint8), np.zeros(0), np.zeros(0, np.int32), [])
     return model, imgs, C
@@ -77,6 +80,22 @@ def test_anchor_pose_in_twin_metres(tmp_path):
     assert np.allclose(a["normal"], [0, 0, -1], atol=0.05), a           # the printed face looks back at the cameras
     side = np.linalg.norm(np.asarray(a["corners"])[1] - np.asarray(a["corners"])[0])
     assert abs(side - 0.18) < 0.003
+
+
+def test_moved_sheet_keeps_one_spot(tmp_path):
+    """The sheet slipped 39 cm between two passes: the spot with more views is the marker, the other is reported,
+    and the square is not a blend of the two."""
+    a, imgs, C = _scene(tmp_path, n=8)
+    b, _, _ = _scene(tmp_path, n=6, centre_m=(0.49, 1.06, 2.0), start=100)
+    walk = [colmap_txt.Image(1000 + i, a.images[0].qvec, a.images[0].tvec, 1, f"{20 + i:06d}.jpg", "") for i in range(40)]
+    model = dataclasses.replace(a, images=a.images + walk + b.images)   # the walk in between never sees the sheet
+    found = marker.find(model, imgs)
+    assert len(found) == 1 and found[0]["ok"], found
+    m = found[0]
+    assert m["frames"] == 14 and m["views"] >= 6, m
+    assert np.abs(np.asarray(m["cornersModel"]) - C).max() < 0.004
+    assert abs(m["scale"] - 1 / 0.37) / (1 / 0.37) < 0.01, m
+    assert len(m["moved"]) == 1 and abs(m["moved"][0]["offsetM"] - 0.39) < 0.02, m["moved"]
 
 
 def test_too_few_views_is_not_a_marker(tmp_path):

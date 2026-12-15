@@ -8,6 +8,9 @@ capture (it can stay up: it is one more thing on the wall). After the camera sol
     locate      each corner is triangulated from the frames that saw it (linear least squares on the solved poses),
                 frames whose reprojection is off by more than MAX_REPROJ_PX dropped and the corner solved again
     check       at least MIN_VIEWS frames, the four sides within SIDE_TOLERANCE of each other, diagonals equal, flat
+    moved       a sheet that slipped or was re-hung mid-walk is seen at more than one spot. Sightings are split into
+                passes (frame order), each pass placed on its own, passes at the same spot joined; the spot with the
+                most views is the marker and the others are reported and left out (pooling them gives a wrong square)
     scale       printed side / triangulated side = metres per model unit
 
 The align stage ranks a marker above the camera-height guess and monocular depth (it is measured), below a length the
@@ -29,6 +32,9 @@ MIN_VIEWS = 4
 MAX_REPROJ_PX = 3.0
 SIDE_TOLERANCE = 0.06     # the four triangulated sides within 6 % of their mean
 MAX_LONG_SIDE = 1600      # frames are searched at most this size (a 4K frame is shrunk; the corners scaled back)
+PASS_GAP = 20             # a sighting more than this many solved frames after the last one starts a new pass
+SAME_SPOT = 0.25          # two passes are one placement when their centres are within this share of the side ...
+SAME_SPOT_DEG = 10.0      # ... and their faces within this angle
 
 
 def _detector():
@@ -125,11 +131,64 @@ def pose(C: np.ndarray) -> dict:
             "normal": [round(float(v), 4) for v in n]}
 
 
+def _same_spot(A: np.ndarray, B: np.ndarray) -> bool:
+    side = float(np.mean(np.linalg.norm(A - np.roll(A, -1, axis=0), axis=1)))
+    na, nb = np.cross(A[1] - A[0], A[3] - A[0]), np.cross(B[1] - B[0], B[3] - B[0])
+    cos = abs(float(na @ nb)) / max(np.linalg.norm(na) * np.linalg.norm(nb), 1e-12)
+    return bool(np.linalg.norm(A.mean(0) - B.mean(0)) <= SAME_SPOT * side and cos >= np.cos(np.radians(SAME_SPOT_DEG)))
+
+
+def _fits(C: np.ndarray, obs: list) -> bool:
+    return all(max(np.linalg.norm(_reproj(P, C[j]) - uv[j]) for j in range(4)) <= MAX_REPROJ_PX for P, uv in obs)
+
+
+def placements(items: list[tuple[int, np.ndarray, np.ndarray]]) -> list[dict]:
+    """items: (frame order, 3x4 projection, 4x2 corner pixels) for one marker id. The spots it was seen at, most views
+    first, each {"obs", "loc", "first"}: passes of consecutive frames are placed alone and joined when they agree,
+    and passes too short to place alone join the spot their corners reproject onto."""
+    items = sorted(items, key=lambda t: t[0])
+    passes, cur = [], [items[0]]
+    for it in items[1:]:
+        if it[0] - cur[-1][0] > PASS_GAP:
+            passes.append(cur)
+            cur = []
+        cur.append(it)
+    passes.append(cur)
+    spots, short = [], []
+    for p in passes:
+        obs = [(P, uv) for _, P, uv in p]
+        loc = locate(obs)
+        if loc is None:
+            short.append((p[0][0], obs))
+            continue
+        for sp in spots:
+            if _same_spot(sp["loc"]["corners"], loc["corners"]):
+                sp["obs"] += obs
+                sp["loc"] = locate(sp["obs"]) or sp["loc"]
+                break
+        else:
+            spots.append({"obs": obs, "loc": loc, "first": p[0][0]})
+    for first, obs in short:
+        for sp in spots:
+            if _fits(sp["loc"]["corners"], obs):
+                sp["obs"] += obs
+                sp["loc"] = locate(sp["obs"]) or sp["loc"]
+                break
+    if not spots:   # no pass holds alone (a few photos per pass): all sightings together, as one placement
+        obs = [(P, uv) for _, P, uv in items]
+        loc = locate(obs)
+        spots = [{"obs": obs, "loc": loc, "first": items[0][0]}] if loc else []
+    spots.sort(key=lambda sp: (-sp["loc"]["views"], sp["first"]))
+    return spots
+
+
 def find(model: colmap_txt.Model, images: Path, size_m: float = SIZE_M, log=None) -> list[dict]:
-    """Every marker that holds, in the model's frame, with its metres-per-model-unit scale. Strongest (most views) first."""
+    """Every marker that holds, in the model's frame, with its metres-per-model-unit scale. Strongest (most views) first.
+    A marker seen at more than one spot (the sheet moved) keeps the spot with the most views; "moved" lists the rest."""
     import cv2
     K = _intrinsics(model)
     det = _detector()
+    order = {im.name: i for i, im in enumerate(sorted(model.images, key=lambda im: im.name))}
     per: dict[int, list] = {}
     for im in model.images:
         p = images / im.name
@@ -142,21 +201,29 @@ def find(model: colmap_txt.Model, images: Path, size_m: float = SIZE_M, log=None
         R = geometry.quat_to_mat(np.asarray(im.qvec))
         P = K @ np.c_[R, np.asarray(im.tvec)]
         for mid, uv in found.items():
-            per.setdefault(mid, []).append((P, uv))
+            per.setdefault(mid, []).append((order[im.name], P, uv))
     out = []
-    for mid, obs in per.items():
-        got = locate(obs)
-        if got is None:
+    for mid, items in per.items():
+        spots = placements(items)
+        if not spots:
             if log:
-                log(f"marker {mid}: seen in {len(obs)} frame(s), could not be placed")
+                log(f"marker {mid}: seen in {len(items)} frame(s), could not be placed")
             continue
+        got = spots[0]["loc"]
         ok, q = check(got["corners"])
         side = float(np.mean(np.linalg.norm(got["corners"] - np.roll(got["corners"], -1, axis=0), axis=1)))
-        rec = {"id": mid, "sizeM": size_m, "frames": len(obs), "views": got["views"], "reprojPx": got["reprojPx"], **q,
-               "sideModel": round(side, 6), "scale": round(size_m / side, 6), "ok": ok, "cornersModel": got["corners"].round(6).tolist()}
+        scale = size_m / side
+        moved = [{"views": sp["loc"]["views"], "offsetM": round(float(np.linalg.norm(sp["loc"]["corners"].mean(0)
+                                                                                     - got["corners"].mean(0))) * scale, 3)}
+                 for sp in spots[1:]]
+        rec = {"id": mid, "sizeM": size_m, "frames": len(items), "views": got["views"], "reprojPx": got["reprojPx"], **q,
+               "sideModel": round(side, 6), "scale": round(scale, 6), "ok": ok, "cornersModel": got["corners"].round(6).tolist(),
+               "moved": moved}
         if log:
             log(f"marker {mid}: {got['views']} views, {got['reprojPx']} px, sides within {q['sideSpread'] * 100:.1f} %"
                 + ("" if ok else " (rejected: not square or not flat)"))
+            for m in moved:
+                log(f"marker {mid}: also seen {m['offsetM']:.2f} m away in {m['views']} views (the sheet moved): left out")
         out.append(rec)
     out.sort(key=lambda r: (-r["ok"], -r["views"]))
     return out
