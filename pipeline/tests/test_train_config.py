@@ -254,7 +254,7 @@ def test_defaults_are_exactly_what_the_launcher_built_before_the_block_and_opaci
     cfg, info = train_launcher.build_config(st, "/d", "/r", "high", None, True, iterations=15_000, cap_max=2_000_000, holdout=30)
     assert {**vars(cfg), "strategy": vars(cfg.strategy)} == {
         "antialiased": True, "app_opt": False, "data_dir": "/d", "data_factor": 1, "depth_loss": False, "disable_video": True,
-        "disable_viewer": True, "eval_steps": [15000], "init_opa": 0.5, "init_scale": 0.1, "max_steps": 15000,
+        "disable_viewer": True, "eval_steps": [5000, 15000], "init_opa": 0.5, "init_scale": 0.1, "max_steps": 15000,
         "normalize_world_space": False, "opacity_reg": 0.01, "ply_steps": [15000], "pose_opt": False, "post_processing": None,
         "random_bkgd": False, "result_dir": "/r", "save_ply": True, "save_steps": [15000], "scale_reg": 0.01, "sh_degree": 3,
         "steps_scaler": 1.0, "test_every": 30, "use_color_correction_metric": True,
@@ -579,5 +579,6 @@ def test_mcmc_noise_follows_the_room_by_default():
 def test_long_runs_are_also_scored_a_third_of_the_way_in():
     from plypipe.train_launcher import eval_steps
     assert eval_steps(60_000, 30) == [20_000, 60_000]
-    assert eval_steps(10_000, 30) == [10_000]  # a short run is scored once, at the end
+    assert eval_steps(6_000, 30) == [2_000, 6_000]  # the smoke test's length still shows the early score
+    assert eval_steps(5_000, 30) == [5_000]  # a short run is scored once, at the end
     assert eval_steps(60_000, 0) == [] and eval_steps(60_000, 1) == []

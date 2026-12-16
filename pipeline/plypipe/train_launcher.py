@@ -323,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-MID_EVAL_MIN_STEPS = 20_000
+MID_EVAL_MIN_STEPS = 6_000  # under this a run is short enough to wait for its one score at the end
 
 
 def eval_steps(steps: int, holdout: int | None) -> list[int]:
