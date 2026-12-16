@@ -485,6 +485,10 @@ def save_checkpoint(api, jid: str, out: Path, root: Path, args: list[str], after
 LABEL_FLAGS = {"--label-frames": 1, "--label-threshold": 1, "--label-budget": 1, "--label-prompts": 1,
                "--label-v2": 0, "--no-labels": 0}
 BEFORE_LABEL = ("frames", "sfm", "align", "occupancy")
+# the same for flags that only act once training has finished: a checkpoint made before training is reused when only
+# they differ (an A/B of --exposure-fold on a solved clip must not solve it again)
+AFTER_TRAIN_FLAGS = {"--exposure-fold": 1}
+BEFORE_TRAIN = (*BEFORE_LABEL, "label")
 CKPT_FROM = "--checkpoint-from"
 
 
@@ -524,6 +528,9 @@ def _ckpt_key(args: list[str], after: str | None = None, labels_free: bool = Fal
         name = args[i].split("=", 1)[0]
         if label and name in LABEL_FLAGS:
             i += 1 if "=" in args[i] else 1 + LABEL_FLAGS[name]
+            continue
+        if after in BEFORE_TRAIN and name in AFTER_TRAIN_FLAGS:
+            i += 1 if "=" in args[i] else 1 + AFTER_TRAIN_FLAGS[name]
             continue
         out.append(args[i])
         i += 1

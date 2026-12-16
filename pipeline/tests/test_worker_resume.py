@@ -104,6 +104,14 @@ def test_label_flags_keep_a_checkpoint_made_before_labelling(tmp_path, monkeypat
     assert store.posts[-1]["status"] == "review" and store.clip_downloads == 2   # started over
 
 
+def test_ckpt_key_drops_the_exposure_fold_only_before_training():
+    a = ["--preset", "high", "--bilateral-grid", "--exposure-fold", "2000"]
+    assert worker._ckpt_key(a, "align") == ["--preset", "high", "--bilateral-grid"]
+    assert worker._ckpt_key(a, "label") == ["--preset", "high", "--bilateral-grid"]
+    assert worker._ckpt_key(a, "train") == a
+    assert worker._ckpt_key(a) == a
+
+
 def test_ckpt_key_drops_label_flags_only_before_labelling():
     a = ["--preset", "high", "--label-frames", "300", "--label-v2", "--label-prompts=door,window", "--no-labels"]
     assert worker._ckpt_key(a, "sfm") == ["--preset", "high"]
