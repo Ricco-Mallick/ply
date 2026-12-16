@@ -311,6 +311,13 @@ def overall(stage: str | None, frac: float) -> float:
 BASE_TRAIN_SHARE = 0.85  # of the train stage's bar: the base run; growth rounds fill the rest, each half of what is left
 
 
+def held_out_note(h) -> str:
+    """", held-out 27.9 dB at step 20,000" for the train status line, once the trainer has scored its held-out views."""
+    if not isinstance(h, dict) or h.get("psnr") is None:
+        return ""
+    return f", held-out {h['psnr']:.1f} dB" + (f" at step {h['step']:,}" if h.get("step") else "")
+
+
 def train_frac(t: dict) -> float | None:
     """One train-stage fraction from a {"train": {step, of, round}} event: rounds continue the bar, never restart it."""
     step, of = t.get("step"), t.get("of")
@@ -802,6 +809,7 @@ def run_job(api: Api, job: dict, work: Path, extra: list[str]) -> None:
                             if st == "train":
                                 t = ev.get("train") if isinstance(ev.get("train"), dict) else {}
                                 detail = (f", round {t['round']}" if t.get("round") else "") + (f", {t['splats']:,} splats" if t.get("splats") else "")
+                                detail += held_out_note(t.get("heldOut"))
                                 state["msg"] = f"train: {round(f * 100)}%{detail}{eta(state['stage_t0'], f)}"
                                 live.train_line(f, ev.get("msg") or (f"loss={t['loss']}" if t.get("loss") is not None else ""))
                         elif ev.get("event") == "progress" and ev.get("msg"):  # named steps inside a stage ("matching", "incremental mapping")

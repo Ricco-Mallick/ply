@@ -263,3 +263,9 @@ def test_the_size_is_read_from_the_headers_and_a_download_stops_at_the_cap(tmp_p
     answer[:] = [Resp(b"x" * 3000, {})]
     api.download("captures/c/a.mp4", dest)
     assert dest.read_bytes() == b"x" * 3000
+
+
+def test_train_status_shows_the_held_out_score():
+    from plypipe.worker import held_out_note
+    assert held_out_note({"step": 20000, "psnr": 27.9123}) == ", held-out 27.9 dB at step 20,000"
+    assert held_out_note(None) == "" and held_out_note({"step": 5}) == ""

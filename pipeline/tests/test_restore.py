@@ -126,3 +126,23 @@ def test_worker_reads_structured_training_progress_and_rounds_continue_the_bar()
     r1e = worker.frac_from({"train": {"step": 7500, "of": 7500, "round": "1"}})
     r2 = worker.frac_from({"train": {"step": 100, "of": 7500, "round": "2"}})
     assert 0 < f0 < f1 <= r1 < r1e <= r2 < 1
+
+
+def test_held_out_reads_the_newest_score_of_this_round(tmp_path):
+    import os
+    old = tmp_path / "val_step59999.json"  # an earlier round's final score, in the same folder
+    old.write_text(json.dumps({"psnr": 25.0}))
+    os.utime(old, (1000, 1000))
+    assert restore.held_out(tmp_path, since=2000) is None
+    (tmp_path / "val_step19999.json").write_text(json.dumps({"psnr": 27.91234, "ssim": 0.93, "lpips": 0.2, "num_GS": 3}))
+    (tmp_path / "train_step19999_rank0.json").write_text("{}")
+    assert restore.held_out(tmp_path, since=2000) == {"step": 20000, "psnr": 27.9123, "ssim": 0.93, "lpips": 0.2}
+    assert restore.held_out(None) is None
+
+
+def test_progress_carries_the_held_out_score(tmp_path, monkeypatch):
+    monkeypatch.setattr(restore, "_STARTED", 0.0)
+    runner = types.SimpleNamespace(splats={"means": [0, 0]}, stats_dir=str(tmp_path))
+    assert "heldOut" not in restore.progress(runner, 10, 100, 0, 1.0, "")
+    (tmp_path / "val_step32.json").write_text(json.dumps({"psnr": 28.5}))
+    assert restore.progress(runner, 40, 100, 0, 1.0, "")["heldOut"] == {"step": 33, "psnr": 28.5}

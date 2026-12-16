@@ -67,11 +67,12 @@ def build_config(st, data: str, result: str, preset: str, ppisp: bool | None, an
     cfg.data_factor = 1  # frames are already capped at 1600 px
     cfg.result_dir = result
     cfg.normalize_world_space = False
-    # holdout N: every Nth view is kept out of training and scored (PSNR/SSIM/LPIPS) once, at the last step.
+    # holdout N: every Nth view is kept out of training and scored (PSNR/SSIM/LPIPS) at the last step, and on a long
+    # run also a third of the way in, so a run that is going wrong shows it hours before the end.
     # 0 trains on every view (index 0 is still gsplat's only hold-out) and scores nothing
     cfg.test_every = holdout if holdout and holdout > 1 else 10**9
     cfg.max_steps = steps
-    cfg.eval_steps = [steps] if holdout and holdout > 1 else []
+    cfg.eval_steps = eval_steps(steps, holdout)
     # PPISP has no per-frame exposure for a held-out view: the colour-corrected scores separate tone from detail
     cfg.use_color_correction_metric = bool(holdout and holdout > 1)
     cfg.pose_opt = bool(pose_opt)
@@ -320,6 +321,16 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         pass
     return 0
+
+
+MID_EVAL_MIN_STEPS = 20_000
+
+
+def eval_steps(steps: int, holdout: int | None) -> list[int]:
+    """The steps the held-out views are scored at: the last one, plus one a third of the way in on a long run."""
+    if not holdout or holdout <= 1:
+        return []
+    return sorted({steps // 3, steps}) if steps >= MID_EVAL_MIN_STEPS else [steps]
 
 
 def limit_loader_workers(st, workers: int) -> int:

@@ -247,9 +247,35 @@ class Loop:
             yield step
 
 
+_STARTED = time.time()
+
+
+def held_out(stats_dir: str | Path | None, since: float = 0.0) -> dict | None:
+    """The newest held-out score this trainer wrote (gsplat's stats/val_step*.json), or None before the first one.
+    Files older than `since` (an earlier round in the same folder) are left out."""
+    if not stats_dir:
+        return None
+    files = [p for p in Path(stats_dir).glob("val_step*.json") if p.stat().st_mtime >= since]
+    if not files:
+        return None
+    newest = max(files, key=lambda p: int(p.stem.rsplit("step", 1)[1]))
+    raw = json.loads(newest.read_text())
+    out = {"step": int(newest.stem.rsplit("step", 1)[1]) + 1}
+    for k in ("psnr", "ssim", "lpips", "cc_psnr"):
+        if k in raw:
+            out[k] = round(float(raw[k]), 4)
+    return out
+
+
 def progress(runner, step: int, stop: int, first: int, elapsed: float, desc: str) -> dict:
     rate = (step - first) / elapsed if elapsed > 0 and step > first else None
     out = {"step": step, "of": stop, "round": os.environ.get("PLY_TRAIN_ROUND") or None}
+    try:
+        h = held_out(getattr(runner, "stats_dir", None), _STARTED)
+        if h:
+            out["heldOut"] = h
+    except (OSError, ValueError):
+        pass
     m = LOSS.search(desc or "")
     if m:
         out["loss"] = float(m.group(1))

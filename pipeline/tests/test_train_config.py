@@ -78,9 +78,9 @@ def test_mcmc_stops_relocating_before_the_end(steps):
     assert cfg.strategy.refine_stop_iter == int(steps * 0.83) < steps
 
 
-def test_holdout_scores_the_last_step_only_when_asked():
+def test_holdout_scores_the_end_and_a_third_of_the_way_in_only_when_asked():
     cfg, info = train_launcher.build_config(st, "/d", "/r", "standard", None, True, iterations=30_000, holdout=30)
-    assert cfg.test_every == 30 and cfg.eval_steps == [30_000] and cfg.use_color_correction_metric
+    assert cfg.test_every == 30 and cfg.eval_steps == [10_000, 30_000] and cfg.use_color_correction_metric
     assert info["holdout"] == 30 and not cfg.pose_opt and not cfg.depth_loss
     cfg, info = train_launcher.build_config(st, "/d", "/r", "standard", None, True, iterations=30_000)
     assert cfg.test_every == 10**9 and cfg.eval_steps == [] and info["holdout"] == 0
@@ -272,7 +272,7 @@ def test_opacity_regulariser_reaches_gsplat_and_is_reported_only_when_changed():
 
 def test_the_block_needs_the_every_nth_holdout_and_is_reported():
     cfg, info = train_launcher.build_config(st, "/d", "/r", "high", None, True, holdout=30, holdout_block=20)
-    assert info["holdoutBlock"] == 20 and cfg.eval_steps == [cfg.max_steps] and cfg.use_color_correction_metric
+    assert info["holdoutBlock"] == 20 and cfg.eval_steps[-1] == cfg.max_steps and cfg.use_color_correction_metric
     assert "holdoutBlock" not in train_launcher.build_config(st, "/d", "/r", "high", None, True, holdout=30)[1]
     with pytest.raises(ValueError, match="--holdout"):
         train_launcher.build_config(st, "/d", "/r", "high", None, True, holdout=0, holdout_block=20)
@@ -574,3 +574,10 @@ def test_mcmc_noise_follows_the_room_by_default():
     assert p.parse_args(["run", "x", "--out", "y"]).scale_mcmc is True
     assert p.parse_args(["run", "x", "--out", "y", "--no-scale-mcmc"]).scale_mcmc is False
     assert p.parse_args(["run", "x", "--out", "y", "--scale-mcmc"]).scale_mcmc is True  # the old opt-in still parses
+
+
+def test_long_runs_are_also_scored_a_third_of_the_way_in():
+    from plypipe.train_launcher import eval_steps
+    assert eval_steps(60_000, 30) == [20_000, 60_000]
+    assert eval_steps(10_000, 30) == [10_000]  # a short run is scored once, at the end
+    assert eval_steps(60_000, 0) == [] and eval_steps(60_000, 1) == []
