@@ -315,8 +315,7 @@ export function PlacesLayer({ engine, base, entered, onMap, onData, searchOpen, 
         onEdit={id => { const p = list.find(x => x.id === id); if (p) openEditor(p); }} onTag={() => { setOpen(false); onTagMode(true); }} />}
       {draft && <TagPlace initial={draft.place} at={draft.at} taken={list.map(p => p.id)} busy={saving} error={tagErr}
         onSave={savePlace} onDelete={deletePlace} onCancel={() => { setDraft(null); setTagErr(null); }} snap={snap} />}
-      {cardPlace && !draft && <Glass className="route-card rc-palette info-card" opts={{ radius: 20, shader: false }} role="dialog" aria-labelledby="info-title"
-        style={{ position: 'fixed', left: 18, bottom: 18, top: 'auto', right: 'auto' }}>
+      {cardPlace && !draft && <Glass className="route-card rc-palette info-card" opts={{ radius: 20, shader: false }} role="dialog" aria-labelledby="info-title">
         <div className="rc-h"><span className="wide eyebrow">{cardPlace.cat} · {dist(cardPlace).toFixed(1)} m away</span><button className="rc-x" onClick={() => setCard(null)} aria-label="Close">×</button></div>
         <h2 id="info-title">{cardPlace.name}</h2>
         {isPhoto(cardPlace.info?.photo) && <img className="info-photo" src={cardPlace.info!.photo} alt={`The view at ${cardPlace.name}`} />}
@@ -351,7 +350,7 @@ export function PlacesLayer({ engine, base, entered, onMap, onData, searchOpen, 
           <button className="pn-x" onClick={() => setNote(null)} aria-label="Dismiss">×</button>
         </div>
       </div>}
-      {destPlace && !cardPlace && <Glass className="route-card rc-palette" opts={{ radius: 20, shader: false }} style={{ position: 'fixed', left: 18, bottom: 18, top: 'auto', right: 'auto' }}>
+      {destPlace && !cardPlace && <Glass className="route-card rc-palette" opts={{ radius: 20, shader: false }}>
         <div className="rc-h"><span className="wide eyebrow">Route</span><button className="rc-x" onClick={() => { setDest(null); setGuide(false); }} aria-label="End route">×</button></div>
         <h2>{destPlace.name}</h2>
         {walkPath ? <p className="mono rc-m"><b>{L.toFixed(1)} m</b> · {Math.max(1, Math.round(L / 1.2))} s walk · {turns.length - 1} turn{turns.length === 2 ? '' : 's'}{otherFloor ? ` · by the stairs to ${engine.levels[levelAt(engine.levels, destPlace.p[1])]?.name}` : ''}</p> : <p className="mono rc-m bad">No walkable route from here</p>}

@@ -4,6 +4,8 @@
    Manrope body, Space Mono data. Glass: port of the portfolio's liquid glass (see glass.ts). */
 @import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Unbounded:wght@300..700&family=Manrope:wght@400..800&family=Space+Mono:wght@400;700&display=swap');
 
+/* Vite can emit this shared chunk after page CSS. Component rules must win. */
+@layer ply-base {
 :root {
   color-scheme: dark;
   --bg: #070B14; --ink: #0B1220; --fg: #F3F4F6; --muted: #B4BCCB; --dim: #8590A3; --body: #E2E5EA;
@@ -37,6 +39,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.6 va
   background: conic-gradient(from calc(var(--la, -135) * 1deg - 60deg), rgba(255, 255, 255, 0) 0deg, rgba(255, 255, 255, .9) 60deg, rgba(255, 255, 255, 0) 120deg, rgba(255, 255, 255, 0) 200deg, rgba(255, 255, 255, .32) 240deg, rgba(255, 255, 255, 0) 280deg, rgba(255, 255, 255, 0) 360deg);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 .lg > :not(.glass-gl):not(.glass-spec):not(.glass-rim) { position: relative; z-index: 1; }
+}
 @media (prefers-reduced-transparency: reduce) { .lg, .lg.has-gl { background: rgba(10, 14, 20, .8); backdrop-filter: none; -webkit-backdrop-filter: none; } .lg > .glass-gl { display: none; } }
 @media (prefers-contrast: more) { .lg, .lg.has-gl { background: rgba(10, 14, 20, .6); border-color: rgba(255, 255, 255, .5); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }

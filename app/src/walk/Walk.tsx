@@ -103,7 +103,7 @@ export function Walk() {
 
       <header className={`top ${entered ? '' : 'pre'}`}>
         <Glass as="a" href={BASE} className="brand pill" opts={{ shader: false, press: true }}><span className="mark" aria-hidden="true" />PLY<span className="scene-name">{manifest?.name ?? 'Loading'}</span></Glass>
-        <Glass as="button" className="search-pill pill" opts={{ shader: false, press: true }} onClick={() => { document.exitPointerLock?.(); setSearchOpen(true); }}>
+        <Glass as="button" className="search-pill pill" aria-label="Search places" opts={{ shader: false, press: true }} onClick={() => { document.exitPointerLock?.(); setSearchOpen(true); }}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <span>Search places</span><kbd>⌘K</kbd>
         </Glass>
@@ -288,7 +288,7 @@ export function Minimap({ engine, manifest, extras }: { engine: WalkEngine; mani
     draw(); return () => cancelAnimationFrame(raf);
   }, [map, engine, S]);
   if (!map) return null;
-  return <Glass className="map" opts={{ radius: 14, shader: false }} style={{ position: 'fixed', right: 18, bottom: 18, left: 'auto', top: 'auto' }}><button type="button" className="map-b" aria-expanded={big} aria-label={`Map of the floor with your position. ${big ? 'Shrink' : 'Enlarge'} it`} onClick={() => setBig(b => !b)}><canvas ref={cv} style={{ width: S, height: S }} /></button><span className="wide map-l">{engine.levels[engine.level]?.name ?? 'Floor 01'}</span>
+  return <Glass className="map" opts={{ radius: 14, shader: false }}><button type="button" className="map-b" aria-expanded={big} aria-label={`Map of the floor with your position. ${big ? 'Shrink' : 'Enlarge'} it`} onClick={() => setBig(b => !b)}><canvas ref={cv} style={{ width: S, height: S }} /></button><span className="wide map-l">{engine.levels[engine.level]?.name ?? 'Floor 01'}</span>
     {engine.levels.length > 1 && <span className="map-floors">
       <button type="button" disabled={engine.level >= engine.levels.length - 1} aria-label="Go up a floor" onClick={() => engine.setLevel(engine.level + 1)}>▲</button>
       <button type="button" disabled={engine.level <= 0} aria-label="Go down a floor" onClick={() => engine.setLevel(engine.level - 1)}>▼</button>
