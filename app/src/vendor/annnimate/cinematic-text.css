@@ -1,0 +1,2 @@
+/* Ported from Annnimate "Cinematic Text" (annnimate.com), vendored via the Atlas library. */
+[data-anm-cinematic-text] > .anm-layer { overflow: clip; overflow-clip-margin: .16em; }

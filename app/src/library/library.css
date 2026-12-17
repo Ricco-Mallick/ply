@@ -1,6 +1,5 @@
 /* Library: the team's captures, server-side, styled like the rest of the product. */
 :root { color-scheme: dark; }
-body { margin: 0; min-height: 100%; background: radial-gradient(120% 90% at 50% -10%, #10182a 0%, #070b14 55%); color: var(--fg); font: 400 15px/1.55 var(--font-body); }
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 14px clamp(16px, 4vw, 44px); background: rgba(7, 11, 20, .82); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font: 500 13px/1 var(--font-wide); letter-spacing: .34em; }
 .brand .mark { width: 16px; height: 16px; border: 1.5px solid var(--fg); border-radius: 3px; position: relative; }
@@ -9,7 +8,7 @@ body { margin: 0; min-height: 100%; background: radial-gradient(120% 90% at 50% 
 .grow { flex: 1; }
 .ghost { display: inline-flex; align-items: center; height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--body); text-decoration: none; background: none; font: 500 11.5px/1 var(--font-body); cursor: pointer; }
 .ghost:hover { border-color: rgba(255, 255, 255, .35); color: var(--fg); }
-.btn { display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--accent); color: #0B1220; text-decoration: none; font: 500 11.5px/1 var(--font-body); cursor: pointer; }
+.btn { display: inline-flex; align-items: center; height: 40px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--action); color: #0B1220; text-decoration: none; font: 500 11.5px/1 var(--font-body); cursor: pointer; }
 .btn.sm, .ghost.sm { height: 32px; padding: 0 12px; font-size: 11px; }
 main { max-width: 1120px; margin: 0 auto; padding: clamp(26px, 5vw, 60px) clamp(16px, 4vw, 44px) 60px; }
 .eyebrow { color: var(--accent); margin-bottom: 10px; }
@@ -24,7 +23,7 @@ main { max-width: 1120px; margin: 0 auto; padding: clamp(26px, 5vw, 60px) clamp(
 .list, .demo { margin-top: clamp(28px, 4vw, 48px); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 14px; }
 .card { border: 1px solid var(--line); border-radius: 16px; padding: 16px 16px 14px; background: linear-gradient(170deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .012)); display: flex; flex-direction: column; gap: 8px; min-height: 128px; }
-.card.dim { opacity: .82; }
+
 .chead { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
 .card h3 { margin: 0; font: 600 16px/1.25 var(--font-body); }
 .card p { margin: 0; color: var(--muted); font-size: 12.5px; }
@@ -43,3 +42,39 @@ main { max-width: 1120px; margin: 0 auto; padding: clamp(26px, 5vw, 60px) clamp(
 @media (max-width: 620px) { .sec { display: none; } }
 
 .legacy-note { color: #ffb4a0 !important; font: 600 10px/1.4 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
+
+* { box-sizing: border-box; }
+.top, main { padding-inline: max(var(--safe-side), clamp(16px, 4vw, 44px)); }
+.top { padding-top: calc(14px + var(--safe-top)); flex-wrap: wrap; }
+.foot { padding-bottom: calc(32px + var(--safe-bottom)); }
+.card { background: var(--surface); box-shadow: var(--shadow); overflow-wrap: anywhere; gap: 12px; }
+.card p { font-size: 14px; }
+.cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 272px), 1fr)); }
+.row { flex-wrap: wrap; }
+.btn, .ghost, .code input { height: 44px; justify-content: center; font-size: 13px; }
+.btn.sm, .ghost.sm { height: 38px; font-size: 12px; }
+.code input { font-size: 16px; }
+.code input:focus-visible { outline: 2px solid var(--glow); }
+@media (max-width: 620px) {
+  .top { gap: 6px; padding-bottom: 8px; }
+  .top .ghost { padding-inline: 10px; font-size: 12px; }
+  .code button { flex: 1; }
+}
+
+body {
+  --light-x: 90%; --light-y: 17%; --blue-at: 57% 9%;
+  --shade: linear-gradient(90deg, #070b14e6 30%, #070b14ce 57%, transparent 81%);
+}
+.code input, .card { background: #0b1220f2; }
+.code input::placeholder, .id, .foot { color: var(--muted); }
+
+.foot { background: var(--bg); }
+@media (max-width: 1000px) {
+  body { --light-y: 67%; --shade: linear-gradient(#070b14e6 25%, transparent 62%); }
+  .list .eyebrow, .demo .eyebrow { width: fit-content; padding: 6px 10px; background: var(--ink); border-radius: 8px; }
+  .intro { padding: 18px; border-radius: 18px; background: #0b1220e6; }
+}
+
+/* Ghost buttons sit over the bright backdrop clouds: give them a dark glass base so the label stays readable. */
+.ghost { background: rgba(7, 11, 20, .62); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: var(--fg); }
+.ghost:hover { background: rgba(7, 11, 20, .78); }

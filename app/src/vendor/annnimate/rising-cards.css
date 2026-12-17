@@ -1,0 +1,5 @@
+/* Ported from Annnimate "Rising Cards" (annnimate.com), vendored via the Atlas library. */
+:is([data-anm-rcd-inner],[data-anm-rcd-card]:not(:has([data-anm-rcd-inner]))):not(:focus-within) {
+  clip-path:inset(var(--rcd-clip-top,0%) var(--rcd-clip-side,0%) 0% var(--rcd-clip-side,0%) round var(--rcd-radius,16px));
+  transform-origin:50% 100%;
+}

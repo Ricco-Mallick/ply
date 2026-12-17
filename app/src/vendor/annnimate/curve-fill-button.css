@@ -1,0 +1,3 @@
+/* Ported from Annnimate "Curve Fill Button" (annnimate.com), vendored via the Atlas library. */
+[data-anm-curve-fill-button] { position:relative; overflow:hidden; isolation:isolate; backface-visibility:hidden; }
+[data-anm-curve-fill-button-bg] { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; fill:var(--glow); z-index:-1; }

@@ -1,0 +1,2 @@
+/* Ported from Annnimate "Text Shimmer Wave" (annnimate.com), vendored via the Atlas library. */
+[data-anm-text-shimmer-wave] .anm-layer { perspective: 1000px; transform-style: preserve-3d; }

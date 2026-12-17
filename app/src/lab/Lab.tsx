@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
+import { Cloud, type Exit } from '../shared/Cloud';
 /* Design lab: the next walkthrough features on the real twin, each with switchable designs, so they can be picked
    before the real build. Places + search, routes, AI labels, measure / share / screenshot, and AR mock-ups
    (navigation, capture guide, dollhouse) shown inside a phone frame. */
+import { annnimateRef } from '../vendor/annnimate';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import QRCode from 'qrcode';
 import { WalkEngine } from '../walk/engine';
@@ -40,7 +42,8 @@ function useTick(engine: WalkEngine | null, hz = 6) {
 export function Lab() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [engine, setEngine] = useState<WalkEngine | null>(null); const [ov, setOv] = useState<Overlay | null>(null); const [nav, setNav] = useState<Navigator | null>(null);
-  const [manifest, setManifest] = useState<SceneManifest | null>(null); const [err, setErr] = useState<string | null>(null); const [entered, setEntered] = useState(false);
+  const [base, setBase] = useState<URL | null>(null);
+  const [manifest, setManifest] = useState<SceneManifest | null>(null); const [err, setErr] = useState<string | null>(null); const [entered, setEntered] = useState(() => new URLSearchParams(location.search).get('ui') === '1');
   const [o, setO] = useState<Opts>(() => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('ply-lab') || '{}') }; } catch { return DEFAULTS; } });
   const [panel, setPanel] = useState(!TOUCH); const [dest, setDest] = useState<string | null>(null); const [guide, setGuide] = useState(false);
   const [tool, setTool] = useState<null | 'measure' | 'share' | 'shot'>(null); const [shot, setShot] = useState<string | null>(null);
@@ -54,7 +57,7 @@ export function Lab() {
     const e = new WalkEngine(canvas.current!); setEngine(e); if (import.meta.env.DEV) (window as any).__ply = e;
     const q = new URLSearchParams(location.search);
     loadManifest().then(async ({ manifest, base }) => {
-      setManifest(manifest); await e.load(manifest, base);
+      setBase(base); setManifest(manifest); await e.load(manifest, base);
       const at = q.get('at')?.split(',').map(Number); if (at?.length === 4 && at.every(Number.isFinite)) { e.state.pos.x = at[0]; e.state.pos.z = at[1]; e.state.yaw = at[2]; e.pitch = at[3]; }
       else if (e.grid) { e.state.pos.x = START.x; e.state.pos.z = START.z; e.state.yaw = START.yaw; e.pitch = START.pitch; e.unstick(); }
       const n = e.grid ? new Navigator(e.grid, RADIUS) : null; setNav(n);
@@ -134,6 +137,8 @@ export function Lab() {
   const go = (id: string) => { setDest(id); setGuide(false); setPaletteOpen(false); };
   const end = () => { setDest(null); setGuide(false); };
   const takeShot = () => { if (!engine) return; engine.renderer.render(engine.scene, engine.camera); setShot(engine.canvas.toDataURL('image/jpeg', .9)); setTool('shot'); };
+  const exit = useRef<Exit>(null);
+  const finish = () => exit.current ? exit.current(() => setEntered(true)) : setEntered(true);
   const s = engine?.state; const ready = !!s?.loaded && !!ov;
   const destPlace = PLACES.find(p => p.id === dest) ?? null; const L = path ? pathLength(path) : 0; const turnList = path && destPlace ? steps(path, destPlace.name) : [];
   const dist = (p: Place) => me ? Math.hypot(p.p[0] - me.x, p.p[2] - me.z) : 0;
@@ -168,12 +173,12 @@ export function Lab() {
       {!ar && o.search === 'rail' && <Rail places={places} dist={dist} dest={dest} onPick={go} />}
 
       {/* ---------- route card ---------- */}
-      {!ar && destPlace && <Glass className={`route-card rc-${o.search}`} opts={{ radius: 20, shader: false }}>
+      {!ar && destPlace && <Glass data-anm-feature-dialog="" data-anm-detail-drawer="" className={`route-card rc-${o.search}`} opts={{ radius: 20, shader: false }}>
         <div className="rc-h"><span className="wide eyebrow">Route</span><button className="rc-x" onClick={end} aria-label="End route">×</button></div>
         <h2>{destPlace.name}</h2>
-        {path ? <p className="mono rc-m"><b>{L.toFixed(1)} m</b> · {Math.max(1, Math.round(L / 1.2))} s walk · {turnList.length - 1} turn{turnList.length === 2 ? '' : 's'}</p> : <p className="mono rc-m bad">No walkable route from here</p>}
-        {path && <ol className="rc-steps">{turnList.map((t, i) => <li key={i}>{t.text}</li>)}</ol>}
-        {path && <div className="rc-a"><button className="btn" onClick={() => setGuide(g => !g)}>{guide ? 'Pause' : 'Take me there'}</button><button className="btn ghost" onClick={() => set('ar', 'nav')}>Navigate in AR</button></div>}
+        {path ? <p className="mono rc-m"><b><span data-anm-counter="" data-anm-duration=".55">{L.toFixed(1)}</span> m</b> · <span data-anm-counter="" data-anm-duration=".55">{Math.max(1, Math.round(L / 1.2))}</span> s walk · {turnList.length - 1} turn{turnList.length === 2 ? '' : 's'}</p> : <p className="mono rc-m bad">No walkable route from here</p>}
+        {path && <ol className="rc-steps" data-anm-dd-reveal-fade="">{turnList.map((t, i) => <li key={i}>{t.text}</li>)}</ol>}
+        {path && <div className="rc-a"><button className="btn" data-anm-background-fill-button="" onClick={() => setGuide(g => !g)}>{guide ? 'Pause' : 'Take me there'}</button><button className="btn ghost" onClick={() => set('ar', 'nav')}>Navigate in AR</button></div>}
       </Glass>}
 
       {/* ---------- AI review ---------- */}
@@ -201,13 +206,14 @@ export function Lab() {
       {ar && <ArChrome o={o} ov={ov} engine={engine} dest={destPlace} path={path} turns={turnList} onPick={go} places={places} dist={dist} onExit={() => set('ar', 'off')} />}
 
       <div className={`gate ${entered ? 'gone' : ''}`}>
+        {!entered && manifest && base && !err && !s?.error && <Cloud manifest={manifest} base={base} progress={s?.progress ?? 0} ready={ready} exit={exit} />}
         <div className="gate-inner">
-          <div className="wide eyebrow">Design lab</div>
-          <h1>The next features, on a real twin</h1>
+          <div ref={annnimateRef} data-anm-text-scramble="" data-anm-duration=".3" className="wide eyebrow">Design lab</div>
+          <h1 ref={annnimateRef} data-anm-scroll-character-appear="" data-anm-stagger=".008" data-anm-random="true">The next features, on a real twin</h1>
           {err || s?.error ? <p className="err" role="alert">{err ?? s?.error}</p> : <>
             <div className="bar"><i style={{ transform: `scaleX(${s?.progress ?? 0})` }} /></div>
             <p className="mono status">{ready ? 'Ready' : `Streaming your twin · ${Math.round((s?.progress ?? 0) * 100)}%`}</p>
-            <button className="btn" disabled={!ready} onClick={() => setEntered(true)}>Open the lab</button>
+            <button className="btn" disabled={!ready} onClick={finish}>Open the lab</button>
           </>}
         </div>
       </div>
@@ -221,7 +227,7 @@ function Sheet({ places, dist, onPick }: { places: Place[]; dist: (p: Place) => 
   const [q, setQ] = useState(''); const [cat, setCat] = useState<Category | null>(null); const [open, setOpen] = useState(true);
   const list = places.filter(p => match(p, q) && (!cat || p.cat === cat)).sort((a, b) => dist(a) - dist(b));
   return (
-    <Glass className={`sheet ${open ? 'open' : ''}`} opts={{ radius: 26, shader: false }}>
+    <Glass data-anm-feature-dialog="" className={`sheet ${open ? 'open' : ''}`} opts={{ radius: 26, shader: false }}>
       <button className="sheet-grip" onClick={() => setOpen(v => !v)} aria-label={open ? 'Collapse' : 'Expand'}><span /></button>
       <div className="sheet-in"><SearchIco /><input placeholder="Where to?" value={q} onFocus={() => setOpen(true)} onChange={e => setQ(e.target.value)} /></div>
       {open && <>

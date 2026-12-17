@@ -1,6 +1,5 @@
 /* Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE. */
 /* Capture guide: a long-read page. Serif headings, Manrope body, a sticky contents rail with the pre-flight progress. */
-body { background: radial-gradient(1200px 600px at 80% -10%, rgba(255, 107, 0, .10), transparent 60%), var(--bg); }
 .pill { border-radius: 999px; }
 .cap { max-width: 1180px; margin: 0 auto; padding: 18px; padding: calc(18px + env(safe-area-inset-top, 0px)) 24px 80px; }
 .cap-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -10,7 +9,7 @@ body { background: radial-gradient(1200px 600px at 80% -10%, rgba(255, 107, 0, .
 .cta-ghost { color: var(--fg); text-decoration: none; font: 400 10px/1 var(--font-wide); letter-spacing: .16em; text-transform: uppercase; padding: 14px 0; border-bottom: 1px solid var(--line-2); }
 .cta-ghost:hover { border-color: var(--accent); }
 
-.cap-hero { padding: clamp(48px, 9vw, 110px) 0 36px; border-bottom: 1px solid var(--line); }
+.cap-hero { padding: clamp(48px, 9vw, 110px) 0 12px; }
 .eyebrow { color: var(--accent); }
 .cap-hero h1 { margin: 16px 0 18px; font: 400 clamp(44px, 7.5vw, 92px)/.98 var(--font-display); letter-spacing: -.02em; max-width: 14ch; }
 .lead { font-size: clamp(16px, 1.6vw, 19px); line-height: 1.6; color: var(--body); max-width: 60ch; margin: 0; }
@@ -18,14 +17,7 @@ body { background: radial-gradient(1200px 600px at 80% -10%, rgba(255, 107, 0, .
 .pattern svg { width: 100%; max-width: 720px; height: auto; display: block; }
 .mono-svg text { font: 700 10px var(--font-mono); letter-spacing: .06em; fill: var(--muted); }
 .pattern figcaption { color: var(--muted); margin-top: 10px; }
-.loop1, .loop2, .door { stroke-dashoffset: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .loop1 { stroke-dasharray: 900; animation: draw 3.2s var(--ease-out) both; }
-  .door { stroke-dasharray: 140; animation: draw 1.4s 1.6s var(--ease-out) both; }
-  @keyframes draw { from { stroke-dashoffset: 900; } to { stroke-dashoffset: 0; } }
-}
-
-.cap-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 56px; padding-top: 40px; }
+.cap-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 56px; padding-top: 0; }
 .toc { position: sticky; top: 24px; align-self: start; }
 .toc-h { color: var(--muted); margin-bottom: 14px; }
 .toc ol { list-style: none; margin: 0; padding: 0; counter-reset: s; }
@@ -70,4 +62,38 @@ body { background: radial-gradient(1200px 600px at 80% -10%, rgba(255, 107, 0, .
   .toc a { border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; white-space: nowrap; }
   .toc a.on { border: 1px solid var(--accent); padding: 8px 12px; }
   .toc a::before { content: none; }
+}
+
+.cap { padding-inline: max(20px, var(--safe-side)); }
+.cap-top { flex-wrap: wrap; background: var(--ink); border-radius: 24px; }
+.toc, .pattern { padding: 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
+.pattern { max-width: 720px; }
+.toc, .prose { min-width: 0; }
+.prose { overflow-wrap: anywhere; }
+.prose h2 { scroll-margin-top: calc(84px + var(--safe-top)); }
+.toc a.on { background: #ffb84d10; }
+@media (min-width: 861px) {
+  .toc { top: calc(68px + var(--safe-top)); max-height: calc(100dvh - 96px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; }
+}
+@media (max-width: 860px) {
+  .cap-body { grid-template-columns: minmax(0, 1fr); }
+  .toc ol { padding: 6px; margin: -6px; }
+  .toc a, .toc a.on { padding: 11px 14px; }
+  .progress { margin-top: 16px; }
+  .pattern { padding: 10px; margin-top: 24px; }
+}
+
+body {
+  --light-x: 91%; --light-y: 29%; --blue-at: 53% 58%;
+  --shade: linear-gradient(90deg, #070b14eb 28%, #070b14c9 59%, transparent 83%);
+}
+.cta-ghost { background: var(--ink); padding-inline: 16px; border-radius: 99px; }
+.prose { padding: clamp(16px, 3vw, 36px); border: 1px solid var(--line); border-radius: 18px; }
+.prose, .toc, .pattern { background: #0b1220f2; }
+@media (max-width: 1100px) {
+  body {
+    --light-y: 72%;
+    --shade: linear-gradient(#070b14ed 38%, transparent 68%);
+  }
+  .cap-hero { background: linear-gradient(#070b1400, #070b14d9 32%, #070b14d9 65%, transparent 85%); }
 }

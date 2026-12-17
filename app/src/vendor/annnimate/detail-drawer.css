@@ -1,0 +1,4 @@
+/* Ported from Annnimate "Detail Drawer" (annnimate.com), vendored via the Atlas library. */
+@media(max-width:600px) {
+  [data-anm-detail-drawer]:not(:focus-within) { clip-path:inset(0 var(--dd-clip-r,0%) 0 var(--dd-clip-l,0%) round 20px); }
+}

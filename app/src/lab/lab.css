@@ -1,4 +1,5 @@
 /* Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE. */
+body { --light-x: 74%; --light-y: 12%; --blue-at: 29% 36%; }
 /* Design lab: the walkthrough HUD (walk.css) plus every switchable feature design. */
 .dim { color: var(--dim); }
 .top { z-index: 16; }
@@ -100,4 +101,29 @@
   .lab.ar { --pw: 100vw; } .arc { height: 100dvh; } .arc-frame { border-radius: 0; box-shadow: none; } .arc-notch { display: none; } .arc-top { top: 14px; top: calc(14px + env(safe-area-inset-top, 0px)); }
   .lab.ar .top { display: none; }
   .ai-review { left: 10px; right: 10px; width: auto; bottom: 64px; }
+}
+
+.lab .top { grid-template-columns: auto 1fr; }
+.lab-panel, .sheet, .rail, .ai-review { box-sizing: border-box; overscroll-behavior: contain; }
+.sheet-in input, .rail-in input { min-width: 0; }
+.sheet-in:focus-within, .rail-in:focus-within { outline: 2px solid var(--amber); }
+.lab-seg :is(button, a) { min-height: 34px; }
+.lab-seg :is(button, a).on { background: var(--action); }
+@media (min-width: 761px) {
+  .lab-panel, .rail { max-height: calc(100dvh - 96px - var(--safe-top) - var(--safe-bottom)); }
+}
+@media (max-width: 960px) {
+  .lab-search-btn kbd { display: none; }
+  .tools button { font-size: 0; gap: 0; padding: 0 12px; }
+}
+@media (max-width: 760px) {
+  .tools { top: calc(18px + var(--safe-top)); bottom: auto; z-index: 17; }
+  .rail { bottom: calc(10px + var(--safe-bottom)); }
+  .rc-rail { bottom: calc(38vh + 20px + var(--safe-bottom)); max-height: 38dvh; }
+  .lab-panel { max-height: 52dvh; }
+  .lab-seg :is(button, a) { min-height: 40px; }
+}
+@media (max-width: 370px) {
+  .tools { top: calc(68px + var(--safe-top)); }
+  .tool-hint { top: calc(118px + var(--safe-top)); }
 }

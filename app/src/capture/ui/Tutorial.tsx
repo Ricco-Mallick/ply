@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
-import { useState } from 'react';
+import { annnimateRef } from '../../vendor/annnimate';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Glass } from '../../shared/Glass';
 
 const CARDS = [
@@ -19,19 +20,21 @@ function Art({ k }: { k: string }) {
 
 export function Tutorial({ onDone }: { onDone: () => void }) {
   const [i, setI] = useState(0); const c = CARDS[i], last = i === CARDS.length - 1;
+  const previous = useRef(i);
+  useLayoutEffect(() => { previous.current = i; }, [i]);
   return (
     <main className="tut">
       <button className="skip mono" onClick={onDone}>Skip</button>
-      <Glass className="tut-card" opts={{ radius: 26 }} key={i}>
+      <Glass data-anm-multi-step-form="" data-anm-direction={i < previous.current ? 'back' : 'forward'} className="tut-card" opts={{ radius: 26 }} key={i}>
         <div className="tut-art" aria-hidden="true"><Art k={c.art} /></div>
-        <div className="wide eyebrow">{String(i + 1).padStart(2, '0')} / {String(CARDS.length).padStart(2, '0')}</div>
-        <h2>{c.t}</h2>
-        <p>{c.d}</p>
+        <div className="wide eyebrow"><span data-anm-mstf-counter-face-next="">{String(i + 1).padStart(2, '0')}</span> / {String(CARDS.length).padStart(2, '0')}</div>
+        <h2 data-anm-mstf-reveal="">{c.t}</h2>
+        <p data-anm-mstf-reveal="">{c.d}</p>
       </Glass>
       <div className="tut-dots" role="tablist" aria-label="Tips">{CARDS.map((_, k) => <button key={k} role="tab" aria-selected={k === i} aria-label={`Tip ${k + 1}`} className={k === i ? 'on' : ''} onClick={() => setI(k)} />)}</div>
       <div className="tut-nav">
         {i > 0 && <button className="btn ghost" onClick={() => setI(i - 1)}>Back</button>}
-        <button className="btn big" onClick={() => (last ? onDone() : setI(i + 1))}>{last ? 'Start recording' : 'Next'}</button>
+        <button ref={annnimateRef} data-anm-curve-fill-button="" className="btn big" onClick={() => (last ? onDone() : setI(i + 1))}>{last ? 'Start recording' : 'Next'}</button>
       </div>
     </main>
   );

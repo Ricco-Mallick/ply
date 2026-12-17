@@ -1,7 +1,6 @@
 /* Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE. */
 /* Capture app. Phone-first: big targets, safe areas, the camera owns the screen while recording. */
 *, *::before, *::after { box-sizing: border-box; }
-body { background: radial-gradient(1000px 520px at 85% -10%, rgba(255, 107, 0, .11), transparent 60%), var(--bg); }
 button { font: inherit; color: inherit; cursor: pointer; }
 .pill { border-radius: 999px; }
 .dim { color: var(--muted); }
@@ -16,7 +15,7 @@ main h1 em { font-style: italic; color: var(--amber); }
 .brand .mark::after { content: ""; position: absolute; left: 2.5px; right: 2.5px; top: 50%; height: 1.5px; margin-top: -.75px; background: var(--accent); }
 .cta-ghost { color: var(--fg); text-decoration: none; font: 400 10px/1 var(--font-wide); letter-spacing: .16em; text-transform: uppercase; padding: 14px 0; border-bottom: 1px solid var(--line-2); }
 .back { background: none; border: 0; color: var(--muted); padding: 12px 0; }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 26px; border: 0; border-radius: 14px; background: var(--accent); color: #0B1220; font: 400 10.5px/1 var(--font-wide); letter-spacing: .16em; text-transform: uppercase; }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 26px; border: 0; border-radius: 14px; background: var(--action); color: #0B1220; font: 400 10.5px/1 var(--font-wide); letter-spacing: .16em; text-transform: uppercase; }
 .btn.big { min-height: 56px; padding: 0 32px; }
 .btn.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line-2); }
 .btn:disabled { opacity: .4; cursor: default; }
@@ -100,7 +99,7 @@ main h1 em { font-style: italic; color: var(--amber); }
 /* tutorial */
 .tut { min-height: 100svh; display: flex; flex-direction: column; justify-content: center; gap: 18px; max-width: 520px; }
 .skip { position: absolute; top: 18px; top: calc(18px + env(safe-area-inset-top, 0px)); right: 20px; background: none; border: 0; color: var(--muted); padding: 10px; }
-.tut-card { border-radius: 26px; padding: 26px 24px 28px; animation: cardin .45s var(--ease-out); }
+.tut-card { border-radius: 26px; padding: 26px 24px 28px; }
 @keyframes cardin { from { opacity: 0; transform: translateY(14px) scale(.98); } }
 .tut-art { color: var(--fg); margin-bottom: 18px; } .tut-art svg { width: 100%; max-width: 280px; height: auto; display: block; }
 .tut-card h2 { font: 400 clamp(32px, 7vw, 44px)/1 var(--font-display); margin: 10px 0 12px; }
@@ -319,3 +318,56 @@ a.btn { text-decoration: none; }
 .lidar-path { display: grid; place-items: center; padding: 18px 0; }
 
 .cc-cov { display: grid; gap: 8px; margin-top: 6px; } .cc-cov h3 { margin: 6px 0 0; font-size: 15px; } .cc-cov img { width: 100%; max-height: 360px; object-fit: contain; border-radius: 12px; background: #8c8c8c; image-rendering: pixelated; }
+
+body {
+  --light-x: 98%; --light-y: 38%; --blue-at: 64% 7%;
+  --shade: linear-gradient(90deg, #070b14ed 32%, #070b14c9 60%, transparent 92%);
+}
+body:not(:has(.start-hero))::before { opacity: .14; }
+.choice.lg, .qr.lg, .saved button { background-color: #0b1220eb; }
+.cap-top .cta-ghost, .saved h2 { width: fit-content; padding: 8px 12px; background: var(--ink); border-radius: 14px; }
+@media (max-width: 900px) {
+  .start-hero { background: linear-gradient(transparent, #070b14dc 32%, #070b14dc 90%, transparent); }
+  body { --light-y: 76%; --shade: linear-gradient(#070b14e6 36%, transparent 72%); }
+}
+main, .ar-intro, .ar-preview { padding-inline: max(18px, var(--safe-side)); }
+.cap-top { flex-wrap: wrap; }
+.cap-top .brand { margin-right: auto; }
+.choice { box-shadow: var(--shadow); transition: border-color .2s; }
+.choice-t { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.choice.soon .choice-d, .soon-sub { color: var(--muted); }
+.actions .btn { line-height: 1.4; text-align: center; }
+.live-top { margin-inline: var(--safe-side); }
+.live-bottom { padding-inline: max(12px, var(--safe-side)); }
+.sheet {
+  margin-inline: auto; overflow-y: auto; overscroll-behavior: contain;
+  max-height: calc(100dvh - 244px - var(--safe-top) - var(--safe-bottom));
+}
+@media (max-height: 520px) {
+  .sheet { bottom: calc(12px + var(--safe-bottom)); max-height: calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom)); }
+}
+@media (max-width: 760px) {
+  .cap-top { gap: 8px; }
+  .cta-ghost { font-size: 9px; letter-spacing: .09em; }
+  .choice, .choice.soon { padding: 18px; gap: 7px; min-height: auto; }
+  .choice-ico { width: 40px; height: 40px; margin-bottom: 2px; }
+  .soon-lines { align-items: flex-start; }
+  .invite-input, .adv-row input, .adv-row select { font-size: 16px; }
+  .actions .btn { flex: 1 1 auto; padding-inline: 16px; }
+}
+
+/* Stretch the file picker across its card while keeping help a separate link. */
+.lidar:nth-child(odd of .choice) { grid-column: 1 / -1; }
+.lidar .choice-t { position: static; z-index: 2; padding: 0; background: none; border: 0; }
+.lidar .choice-t::after { content: ""; position: absolute; inset: 0; z-index: 2; }
+.lidar .choice-note { z-index: 3; pointer-events: none; }
+.lidar a { pointer-events: auto; color: var(--glow); text-underline-offset: 3px; }
+.lidar:focus-within, .lidar:hover { border-color: var(--amber); }
+@media (max-width: 355px) {
+  .live-row { gap: 4px; }
+  .mini { width: 100%; min-width: 0; padding-inline: 0; }
+  .mini canvas { max-width: 100%; }
+}
+
+/* The footnote can land on the bright backdrop cloud on phones: back it with a dark glass strip. */
+.invite-foot { padding: 10px 12px; border-radius: 12px; background: rgba(7, 11, 20, .62); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: var(--body); }

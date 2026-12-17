@@ -1,0 +1,4 @@
+/* Ported from Annnimate "Elastic Divider" (annnimate.com), vendored via the Atlas library. */
+[data-anm-elastic-divider] { position:relative; height:40px; margin-block:4px; color:var(--amber); }
+[data-anm-elastic-divider-svg] { width:100%; height:100%; overflow:visible; pointer-events:none; display:block; }
+[data-anm-elastic-divider-path] { fill:none; stroke-linecap:round; opacity:.55; }

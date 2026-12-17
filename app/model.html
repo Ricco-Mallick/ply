@@ -5,16 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Model · Ply</title>
   <meta name="description" content="A captured room as an editable Three.js model: walls, openings and every object on its own." />
+  <link rel="stylesheet" href="/src/shared/tokens.css" />
   <style>
-    :root { color-scheme: dark; --ink: #e8ecf5; --muted: #93a0bb; --line: #223052; --glass: rgba(12, 18, 32, .78); --accent: #6ea8ff; }
+    :root { --glass: rgba(11, 18, 32, .88); }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }   /* the panel rows set their own display: the attribute must still win */
-    html, body { margin: 0; height: 100%; background: #0b1020; color: var(--ink); font: 14px/1.45 Manrope, system-ui, sans-serif; overflow: hidden; }
+    html, body { margin: 0; height: 100%; color: var(--fg); font: 14px/1.45 Manrope, system-ui, sans-serif; overflow: hidden; }
     #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
     .bar { position: fixed; top: 16px; left: 16px; right: 16px; display: flex; gap: 10px; align-items: center; pointer-events: none; }
     .bar > * { pointer-events: auto; }
     .pill { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 999px; background: var(--glass);
-      border: 1px solid var(--line); backdrop-filter: blur(14px); color: var(--ink); font-size: 13px; text-decoration: none; }
+      border: 1px solid var(--line); backdrop-filter: blur(14px); color: var(--fg); font-size: 13px; text-decoration: none; }
     .brand { font-family: "Space Mono", ui-monospace, monospace; letter-spacing: .18em; font-size: 12px; }
     .brand i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
     .views { margin-left: auto; display: flex; gap: 6px; padding: 5px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px); }
@@ -28,11 +29,11 @@
     .place-search { position: fixed; z-index: 6; top: 70px; left: 50%; transform: translateX(-50%); width: min(380px, calc(100vw - 32px));
       background: var(--glass); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(16px); overflow: hidden; }
     .ps-in { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #1b2540; color: var(--muted); }
-    .ps-in input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink); font: 500 15px/1.2 Manrope, system-ui, sans-serif; }
+    .ps-in input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--fg); font: 500 15px/1.2 Manrope, system-ui, sans-serif; }
     .ps-in input::placeholder { color: #6d7a94; }
     .ps-in kbd { font: 700 10px/1 "Space Mono", monospace; padding: 3px 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--muted); }
     .ps-list { max-height: min(46vh, 360px); overflow: auto; padding: 6px; }
-    .ps-i { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: none; color: var(--ink); text-align: left;
+    .ps-i { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: none; color: var(--fg); text-align: left;
       padding: 8px 10px; border-radius: 10px; font: inherit; font-size: 13px; cursor: pointer; }
     .ps-i:hover, .ps-i.on { background: #16213a; }
     .ps-i .ps-c { flex: 0 0 auto; font: 700 9.5px/1 "Space Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: #1b2540; border-radius: 6px; padding: 4px 6px; }
@@ -52,7 +53,7 @@
     #outliner summary { cursor: pointer; display: flex; justify-content: space-between; padding: 6px 2px; font-size: 13px; }
     #outliner summary em { color: var(--muted); font-style: normal; }
     #outliner .item { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: transparent;
-      color: var(--ink); text-align: left; padding: 6px 8px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12.5px; }
+      color: var(--fg); text-align: left; padding: 6px 8px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12.5px; }
     #outliner .item:hover { background: #16213a; }
     #outliner .item em { color: var(--muted); font-style: normal; font-family: "Space Mono", monospace; font-size: 11px; }
     #outliner .item.gone { opacity: .35; text-decoration: line-through; }
@@ -63,7 +64,7 @@
     #panel .kind { color: var(--accent); font: 600 11px/1 "Space Mono", monospace; letter-spacing: .16em; text-transform: uppercase; margin: 6px 0; }
     #panel .size { color: var(--muted); font-family: "Space Mono", monospace; font-size: 12px; margin-bottom: 10px; }
     #panel .row { display: flex; flex-wrap: wrap; gap: 6px; }
-    #panel button { border: 1px solid var(--line); background: #101a2e; color: var(--ink); border-radius: 9px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 12px; }
+    #panel button { border: 1px solid var(--line); background: #101a2e; color: var(--fg); border-radius: 9px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 12px; }
     #panel button:hover { border-color: var(--accent); }
     .sel { outline: 2px solid var(--accent); outline-offset: 2px; }
     /* reference measurement: two taps, the real length, the corrected scale */
@@ -71,7 +72,7 @@
     #scale { position: fixed; left: 16px; bottom: 38px; color: var(--muted); font-family: "Space Mono", monospace; font-size: 11px; letter-spacing: .06em; }
     body.measuring #stage { cursor: crosshair; }
     #crosshair { position: fixed; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; pointer-events: none; z-index: 2; }
-    #crosshair::before, #crosshair::after { content: ""; position: absolute; background: var(--ink); opacity: .82; box-shadow: 0 0 0 1px #0b1020cc; }
+    #crosshair::before, #crosshair::after { content: ""; position: absolute; background: var(--fg); opacity: .82; box-shadow: 0 0 0 1px #0b1020cc; }
     #crosshair::before { left: 9px; top: 0; width: 2px; height: 100%; }
     #crosshair::after { top: 9px; left: 0; height: 2px; width: 100%; }
     body.measuring #crosshair { animation: crosshair-in .18s ease-out; }
@@ -83,29 +84,30 @@
     #measure-panel .kind { color: var(--accent); font: 600 11px/1 "Space Mono", monospace; letter-spacing: .16em; text-transform: uppercase; margin: 6px 0; }
     #measure-panel .size { color: var(--muted); font-family: "Space Mono", monospace; font-size: 12px; margin-bottom: 10px; }
     #measure-panel .field { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 12px; color: var(--muted); }
-    #measure-panel input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: #101a2e; color: var(--ink);
+    #measure-panel input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: #101a2e; color: var(--fg);
       padding: 7px 9px; font: inherit; font-family: "Space Mono", monospace; }
     #measure-panel input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
     #measure-panel .row { display: flex; flex-wrap: wrap; gap: 6px; }
-    #measure-panel button { border: 1px solid var(--line); background: #101a2e; color: var(--ink); border-radius: 9px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 12px; }
+    #measure-panel button { border: 1px solid var(--line); background: #101a2e; color: var(--fg); border-radius: 9px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 12px; }
     #measure-panel button:hover { border-color: var(--accent); }
     #measure-panel button.primary { background: var(--accent); border-color: var(--accent); color: #0b1020; font-weight: 600; }
     #measure-panel .note { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
     #measure-panel .cmd { display: block; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #101a2e;
-      color: var(--ink); font-family: "Space Mono", monospace; font-size: 10.5px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; }
+      color: var(--fg); font-family: "Space Mono", monospace; font-size: 10.5px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; }
   </style>
+  <link rel="stylesheet" href="/src/model/model.css" />
 </head>
-<body>
+<body data-motion="model" data-anm-circle-transition>
   <canvas id="stage" aria-label="Editable Three.js model of a captured room"></canvas>
 
   <div class="bar">
     <a class="pill brand" href="/ply/index.html"><i></i>PLY · MODEL</a>
-    <button class="pill" id="export">Export GLB</button>
+    <button class="pill" id="export" data-anm-circle-fill-button>Export GLB</button>
     <button class="pill" id="measure" aria-pressed="false" title="Tap two points on the model, then type the real distance (M)">Measure</button>
-    <div class="views" role="group" aria-label="View">
-      <button data-view="walk" class="on">Walk</button>
-      <button data-view="doll">Dollhouse</button>
-      <button data-view="plan">Plan</button>
+    <div class="views" data-anm-morphing-tabs role="group" aria-label="View">
+      <button data-anm-mtab-tab data-view="walk" class="on">Walk</button>
+      <button data-anm-mtab-tab data-view="doll">Dollhouse</button>
+      <button data-anm-mtab-tab data-view="plan">Plan</button>
       <button data-mesh>Mesh</button>
     </div>
   </div>
@@ -117,11 +119,11 @@
       <kbd>/</kbd>
     </div>
     <div class="ps-list" id="place-list" role="listbox" aria-label="Places"></div>
-    <div class="ps-foot"><span class="ps-n" id="place-count"></span><button id="place-go" class="primary" type="button" disabled>Navigate →</button></div>
+    <div class="ps-foot"><span class="ps-n" id="place-count"></span><button id="place-go" data-anm-background-fill-button class="primary" type="button" disabled>Navigate →</button></div>
   </section>
 
   <aside id="outliner">
-    <h2>Objects <span id="outliner-count">0</span></h2>
+    <h2><span data-anm-scroll-character-appear data-anm-stagger="0.014">Objects</span> <span id="outliner-count">0</span></h2>
     <div id="outliner-list"></div>
   </aside>
 
@@ -164,5 +166,6 @@
   <div id="hint">Walk: <b>W A S D</b> · look: click to capture the mouse · <b>X</b> wireframe · <b>M</b> measure · <b>/</b> find a place · click an object to select</div>
 
   <script type="module" src="./src/model/main.ts"></script>
+  <script type="module" src="/src/shared/motion.ts"></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
 /* The capture web app: start → permissions → (first time) tutorial → live → review → process.
    Uploaded videos skip the camera and go through the same analysis and review. */
+import { annnimateRef } from '../vendor/annnimate';
 import { useEffect, useState } from 'react';
 import { analyseFile } from './lib/session';
 import { inspectLidarZip } from './lib/stray-zip';
@@ -96,7 +97,7 @@ export function App() {
   if (!invited) return <Invite onDone={() => setInvited(true)} />;
   return (
     <>
-      {err && <div className="toast" role="alert" onClick={() => setErr(null)}>{err}</div>}
+      {err && <div ref={annnimateRef} data-anm-gooey-toast="" data-anm-position="top-center" className="toast" role="alert" onClick={() => setErr(null)}>{err}</div>}
       {screen === 'start' && <Start onRecord={record} onScan={scan} onUpload={onUpload} onLidar={onLidar} onOpen={open} onJob={id => { setJobId(id); history.pushState({ screen: 'status' }, '', `?job=${id}`); setScreen('status'); }} />}
       {screen === 'perms' && <Permissions onReady={onGranted} onBack={() => history.back()} />}
       {screen === 'tutorial' && <Tutorial onDone={() => { try { localStorage.setItem(SEEN, '1'); } catch { /* ignore */ } setScreen('live'); history.replaceState({ screen: 'live' }, ''); }} />}
@@ -108,7 +109,7 @@ export function App() {
       {screen === 'status' && jobId && <Status jobId={jobId} onHome={() => { history.replaceState({ screen: 'start' }, '', location.pathname); setScreen('start'); }} />}
       {screen === 'analysing' && (
         <main className="analysing" aria-live="polite">
-          <div className="wide eyebrow">Checking your videos</div>
+          <div ref={annnimateRef} data-anm-text-shimmer-wave="" className="wide eyebrow">Checking your videos</div>
           <h1>{prog?.name ?? 'Reading'}</h1>
           <div className="bar"><i style={{ transform: `scaleX(${prog?.p ?? 0})` }} /></div>
           <p className="mono dim">Sharpness, light and steadiness, every half second · stays on this device</p>

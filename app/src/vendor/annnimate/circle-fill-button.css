@@ -1,0 +1,6 @@
+/* Ported from Annnimate "Circle Fill Button" (annnimate.com), vendored via the Atlas library. */
+[data-anm-circle-fill-button] { position:relative; overflow:hidden; isolation:isolate; backface-visibility:hidden; }
+[data-anm-circle-fill-button-circle] {
+  position:absolute; pointer-events:none; z-index:-1; border-radius:50%; width:40px; height:40px;
+  transform:scale(0); background:color-mix(in srgb,var(--amber) 25%, transparent);
+}

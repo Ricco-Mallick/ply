@@ -1,0 +1,3 @@
+/* Ported from Annnimate "Icon Button" (annnimate.com), vendored via the Atlas library. */
+[data-anm-icon-button] .icon_button_wrap { display:block; position:relative; overflow:hidden; }
+[data-anm-icon-button-icon] { display:block; pointer-events:none; backface-visibility:hidden; }

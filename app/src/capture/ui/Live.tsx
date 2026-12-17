@@ -100,7 +100,7 @@ export function Live({ granted, clipNo, onClip, onClose }: { granted: Granted; c
       )}
 
       {sheet && (
-        <Glass className="sheet" opts={{ shader: false, radius: 22 }} role="dialog" aria-label={sheet === 'lens' ? 'Choose lens' : 'Exposure'}>
+        <Glass data-anm-feature-dialog="" className="sheet" opts={{ shader: false, radius: 22 }} role="dialog" aria-label={sheet === 'lens' ? 'Choose lens' : 'Exposure'}>
           {sheet === 'lens' ? (
             <>
               <div className="sheet-h"><span className="wide">Lens</span><button className="mono" onClick={() => setSheet(null)}>Done</button></div>

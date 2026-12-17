@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
+import { annnimateRef } from '../../vendor/annnimate';
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Glass } from '../../shared/Glass';
@@ -26,15 +27,15 @@ export function Start({ onRecord, onScan, onUpload, onLidar, onOpen, onJob }: { 
     if (zips.length) onLidar(zips); else if (v.length) onUpload(v);
   };
   return (
-    <main className="start" onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files); }}>
-      <header className="cap-top"><Glass as="a" href={BASE} className="brand pill" opts={{ shader: false, press: true }}><span className="mark" aria-hidden="true" />PLY</Glass><a className="cta-ghost" href={`${BASE}library.html`}>Library</a>
-        <a className="cta-ghost" href={`${BASE}guide.html`}>Capture guide</a></header>
+    <main ref={annnimateRef} className="start" onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files); }}>
+      <header className="cap-top"><Glass as="a" href={BASE} className="brand pill" opts={{ shader: false, press: true }}><span className="mark" aria-hidden="true" />PLY</Glass><a className="cta-ghost" data-anm-text-underline="" href={`${BASE}library.html`}>Library</a>
+        <a className="cta-ghost" data-anm-text-underline="" href={`${BASE}guide.html`}>Capture guide</a></header>
       <section className="start-hero">
-        <div className="wide eyebrow">New capture</div>
-        <h1>Walk it once.<br /><em>We'll map it.</em></h1>
+        <div className="wide eyebrow" data-anm-text-scramble="" data-anm-duration=".35" data-anm-stagger=".012">New capture</div>
+        <h1 data-anm-scroll-text-reveal="" data-anm-type="words">Walk it once.<br /><em>We'll map it.</em></h1>
         <p className="lead">Record the space with this phone's camera and Ply coaches you live, or upload videos you already have. Both end up as the same walkable twin.</p>
       </section>
-      <div className="choices">
+      <div className="choices" data-anm-scroll-reveal="slide-up" data-anm-distance="22" data-anm-stagger=".06" data-anm-target=".choice">
         {ar && <Glass as="button" className="choice primary" opts={{ press: true, radius: 22 }} onClick={onScan}>
           <span className="choice-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" /><circle cx="8" cy="10" r="1" fill="currentColor" /><circle cx="12" cy="8" r="1" fill="currentColor" /><circle cx="16" cy="11" r="1" fill="currentColor" /><circle cx="10" cy="14" r="1" fill="currentColor" /><circle cx="14" cy="15" r="1" fill="currentColor" /></svg></span>
           <span className="choice-t">AR scan</span>
@@ -53,11 +54,11 @@ export function Start({ onRecord, onScan, onUpload, onLidar, onOpen, onJob }: { 
           <span className="choice-d">One or more clips of the same space. Drop them here or pick from your files.</span>
         </Glass>
         <input ref={file} type="file" accept="video/*" multiple hidden onChange={e => pick(e.target.files)} />
-        <Glass as="button" className="choice" opts={{ press: true, radius: 22 }} onClick={() => zip.current?.click()}>
+        <Glass className="choice lidar" opts={{ press: true, radius: 22 }}>
           <span className="choice-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" /><path d="M6.4 6.4a7.9 7.9 0 0 0 0 11.2M17.6 17.6a7.9 7.9 0 0 0 0-11.2" /><path d="M3.4 3.4a12.2 12.2 0 0 0 0 17.2M20.6 20.6a12.2 12.2 0 0 0 0-17.2" opacity=".5" /></svg></span>
-          <span className="choice-t">LiDAR + video<i className="pill-ios mono">iPhone Pro</i></span>
+          <button type="button" className="choice-t" onClick={() => zip.current?.click()}>LiDAR + video<i className="pill-ios mono">iPhone Pro</i></button>
           <span className="choice-d">Record with the free Stray Scanner app, compress the scan's folder in Files, and upload the zip here. Real metres and a level floor from the phone's tracking, LiDAR depth for every frame.</span>
-          <span className="choice-note mono">iPhone 12 Pro or later · <a href={`${BASE}guide.html#iphone-lidar`} onClick={e => e.stopPropagation()}>how to record</a></span>
+          <span className="choice-note mono">iPhone 12 Pro or later · <a data-anm-text-underline="" href={`${BASE}guide.html#iphone-lidar`}>how to record</a></span>
         </Glass>
         <input ref={zip} type="file" accept=".zip,application/zip" multiple hidden onChange={e => { pick(e.target.files); e.target.value = ''; }} />
       </div>

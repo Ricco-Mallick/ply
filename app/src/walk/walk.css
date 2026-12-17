@@ -1,4 +1,5 @@
 /* Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE. */
+body { --light-x: 22%; --light-y: 81%; --blue-at: 76% 63%; }
 /* Walkthrough HUD: full-bleed splat, glass chrome at the edges, a gate that holds the visitor until the scene streams in. */
 body { overflow: hidden; overscroll-behavior: none; }
 .stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
@@ -52,7 +53,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bar i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform .25s; }
 .status { color: var(--muted); margin: 0; font-variant-numeric: tabular-nums; }
 .err { color: #FFB4A0; margin: 0; }
-.btn { margin-top: 10px; height: 48px; padding: 0 26px; border: 0; background: var(--accent); color: #0B1220; font: 400 10.5px/1 var(--font-wide); letter-spacing: .16em; text-transform: uppercase; transition: opacity .3s; }
+.btn { margin-top: 10px; height: 48px; padding: 0 26px; border: 0; background: var(--action); color: #0B1220; font: 400 10.5px/1 var(--font-wide); letter-spacing: .16em; text-transform: uppercase; transition: opacity .3s; }
 .btn:disabled { opacity: .35; cursor: default; }
 
 @media (max-width: 640px) { .scene-name { display: none; } .map { transform: scale(.78); transform-origin: bottom right; } .hint ul { font-size: 11px; } }
@@ -127,7 +128,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .q-stats { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 4px 0 0; padding: 10px 10px 6px; border-top: 1px solid var(--line-2); font: 400 11px/1.2 var(--font-mono); }
 .q-stats dt { color: var(--muted); } .q-stats dd { margin: 0; white-space: nowrap; color: var(--fg); text-align: right; font-variant-numeric: tabular-nums; }
 /* phones: the header is full, so the meter floats just under it on the right */
-@media (max-width: 760px) { .q-ms, .q-label { display: none; } .q-wrap { position: fixed; right: 12px; top: calc(62px + env(safe-area-inset-top, 0px)); z-index: 12; } .q-btn { gap: 6px; padding: 0 10px; height: 30px; } .q-menu { top: 38px; } .scene-status { left: 12px; right: 90px; max-width: none; } }
+@media (max-width: 760px) { .q-ms, .q-label { display: none; } .q-btn { gap: 6px; padding: 0 10px; height: 30px; } .q-menu { top: 38px; } .scene-status { left: 12px; right: 12px; max-width: none; } }
 
 /* desktop/tablet header: buttons keep their size; the search pill gives way first (down to its icon), then the
    meter drops its mode label, then the optional buttons step away */
@@ -256,3 +257,47 @@ html.embed .map canvas { width: 120px !important; height: 120px !important; }
 .scene-notice { border-color: rgba(255, 217, 115, .35); padding-right: 30px; }
 .scene-notice-x { position: absolute; top: 4px; right: 6px; width: 22px; height: 22px; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
 .scene-notice-x:hover { color: var(--fg); }
+
+/* Keep the canvas independent of the dimensions of the controls. */
+.top { margin-inline: var(--safe-side); }
+.top.pre { visibility: hidden; }
+.top:has([aria-expanded="true"]) { z-index: 17; }
+.top-right { flex-wrap: wrap; justify-content: flex-end; }
+.views-menu, .tag-dlg, .place-note, .hint, .scene-status, .tag-field input, .tag-field textarea { box-sizing: border-box; }
+.views-menu, .tag-dlg {
+  max-height: calc(100dvh - 124px - var(--safe-top) - var(--safe-bottom));
+  overflow: auto; overscroll-behavior: contain;
+}
+.views-menu button:focus-visible, .seg button:focus-visible { outline-offset: -3px; }
+.seg button.on { background: var(--action); }
+.scene-status { top: calc(70px + var(--safe-top)); }
+.gate {
+  overflow: auto; grid-template-columns: minmax(0, 1fr);
+  padding: calc(24px + var(--safe-top)) max(20px, var(--safe-side)) calc(24px + var(--safe-bottom));
+  background: radial-gradient(ellipse at top right, #ff6b001c, transparent 60%), linear-gradient(145deg, #142344ed, #070b14eb 72%);
+}
+.gate-inner { overflow-wrap: anywhere; }
+.gate .bar { height: 3px; border-radius: 3px; }
+.gate .bar i { background: var(--action); }
+.btn { border-radius: 999px; }
+@media (max-width: 760px) {
+  /* Group the menus on their own row so each retains its own hit area. */
+  .top:has(.seg) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .top:has(.seg) .top-right { display: contents; }
+  .top .brand { padding-inline: 10px; gap: 6px; }
+  .top .seg { margin-left: auto; }
+  .top .seg button { padding-inline: 9px; }
+  .top .tag-btn { order: 0; }
+  .top-right > .tour-btn:not(.tag-btn), .top-right > .q-wrap { order: 2; }
+  .top:has(.seg)::after { content: ""; order: 1; width: 100%; }
+  .top .q-wrap:last-of-type { margin-left: auto; }
+  .top .q-wrap .views-menu {
+    position: fixed; inset: calc(108px + var(--safe-top)) 12px auto;
+    min-width: 0; max-width: 360px; margin-left: auto;
+  }
+  .top .q-wrap .tour-btn { height: 36px; padding-inline: 9px; }
+  .scene-status, .toast { top: calc(108px + var(--safe-top)); }
+  .demo-note { bottom: calc(150px + var(--safe-bottom)); }
+  .tag-field input, .tag-field textarea { font-size: 16px; }
+  .top .q-num { font-size: 10px; }
+}

@@ -1,0 +1,3 @@
+/* Ported from Annnimate "Text Scramble" (annnimate.com), vendored via the Atlas library. */
+[data-anm-text-scramble] .anm-layer > span { white-space: nowrap; }
+[data-anm-text-scramble] .anm-layer span { display:inline-block; text-align:center; backface-visibility:hidden; }

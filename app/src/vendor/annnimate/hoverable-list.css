@@ -1,0 +1,6 @@
+/* Ported from Annnimate "Hoverable List" (annnimate.com), vendored via the Atlas library. */
+[data-anm-hoverable-list-item] { position:relative; isolation:isolate; }
+[data-anm-hoverable-list-bg] {
+  position:absolute; inset:0; width:100%; height:100%; border-radius:inherit; pointer-events:none;
+  z-index:-1; fill:color-mix(in srgb,var(--amber) 12%,transparent);
+}

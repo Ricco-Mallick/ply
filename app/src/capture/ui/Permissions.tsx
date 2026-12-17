@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
+import { annnimateRef } from '../../vendor/annnimate';
 import { useState } from 'react';
 import { Glass } from '../../shared/Glass';
 import { openCamera, preferredLens, type CamInfo } from '../lib/camera';
@@ -46,10 +47,10 @@ export function Permissions({ onReady, onBack }: { onReady: (g: Granted) => void
     </li>
   );
   return (
-    <main className="perms">
+    <main ref={annnimateRef} className="perms">
       <button className="back mono" onClick={onBack}>← Back</button>
-      <div className="wide eyebrow">Before you record</div>
-      <h1>Ply needs a few things</h1>
+      <div className="wide eyebrow" data-anm-text-scramble="" data-anm-duration=".35" data-anm-stagger=".012">Before you record</div>
+      <h1 data-anm-scroll-text-reveal="" data-anm-type="words">Ply needs a few things</h1>
       <Glass className="perm-card" opts={{ radius: 22 }}>
         <ul>
           {row('Camera', 'The rear camera records the walkthrough. Nothing leaves the phone until you choose to process.', cam, 'Required')}
@@ -59,7 +60,7 @@ export function Permissions({ onReady, onBack }: { onReady: (g: Granted) => void
         </ul>
       </Glass>
       {err && <p className="perm-err" role="alert">{err}</p>}
-      <button className="btn big" onClick={ask} disabled={cam === 'asking'}>{cam === 'denied' ? 'Try again' : 'Allow and continue'}</button>
+      <button className="btn big" data-anm-background-fill-button="" onClick={ask} disabled={cam === 'asking'}>{cam === 'denied' ? 'Try again' : 'Allow and continue'}</button>
     </main>
   );
 }

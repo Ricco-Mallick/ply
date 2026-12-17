@@ -1,0 +1,11 @@
+/* Ported from Annnimate "Custom Cursor" (annnimate.com), vendored via the Atlas library. */
+.anm-cursor { position:fixed; top:0; left:0; z-index:9999; pointer-events:none; opacity:0; }
+.anm-cursor.is-visible { opacity:1; }
+.anm-cursor::before { content:""; position:absolute; top:-3px; left:-3px; width:6px; height:6px;
+  background:var(--glow); border-radius:50%; transform:scale(0); transition:transform .4s var(--ease-out); }
+.anm-cursor.is-visible::before { transform:scale(1); }
+.anm-cursor.is-hovering-link::before { transform:scale(1.5); }
+.anm-cursor.is-text::before { transform:scale(0); }
+.anm-cursor-text { position:absolute; inset:0 auto auto 0; transform-origin:center center; padding:6px 12px;
+  background:var(--amber); color:var(--ink); border-radius:100vw; white-space:nowrap; font:700 11px var(--font-mono); }
+body:has(.an-ui.live) .anm-cursor { display:none; }

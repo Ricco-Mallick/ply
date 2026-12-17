@@ -1,4 +1,6 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
+import { annnimateRef, useAnnnimate } from '../vendor/annnimate';
+import { WalkGate, type Exit } from '../shared/Cloud';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { WalkEngine, type Mode } from './engine';
 import { loadManifest, type SceneManifest } from './scene';
@@ -31,6 +33,8 @@ function useEngine(engine: WalkEngine | null) {
 }
 
 export function Walk() {
+  const toolbar = useRef<HTMLElement>(null);
+  useAnnnimate(toolbar);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [engine, setEngine] = useState<WalkEngine | null>(null);
   const [manifest, setManifest] = useState<SceneManifest | null>(null);
@@ -75,7 +79,10 @@ export function Walk() {
   }, [engine?.state.loaded, manifest]);
 
   useEffect(() => {
-    const e = new WalkEngine(canvas.current!); setEngine(e); if (import.meta.env.DEV || new URLSearchParams(location.search).has('sync')) (window as any).__ply = e;  // ?sync=1: ab.html drives two viewers from one pose
+    let e: WalkEngine;
+    try { e = new WalkEngine(canvas.current!); }
+    catch { setLoadErr('Could not start the WebGL viewer'); return; }
+    setEngine(e); if (import.meta.env.DEV || new URLSearchParams(location.search).has('sync')) (window as any).__ply = e;  // ?sync=1: ab.html drives two viewers from one pose
     loadManifest().then(({ manifest, base }) => { setManifest(manifest); setBase(base); document.title = `${manifest.name} · Ply`; return e.load(manifest, base); }).catch(err => setLoadErr(err.message));
     return () => e.dispose();
   }, []);
@@ -94,24 +101,32 @@ export function Walk() {
     const id = i >= 0 && j >= 0 && i < m.width && j < m.height ? r.label[j * m.width + i] : -1;
     return id >= 0 ? r.rooms[id] : null;
   })();
+  const exit = useRef<Exit>(null);
   const s = engine?.state; const err = loadErr ?? s?.error ?? null; const ready = !!s?.loaded;
-  const enter = () => { if (!ready || !engine) return; setEntered(true); engine.lock(); };
+  const enter = () => {
+    if (!ready || !engine) return;
+    const { pos, yaw } = engine.state;
+    const done = () => setEntered(true);
+    if (exit.current) exit.current(done, { x: pos.x, y: pos.y + engine.eye, z: pos.z, yaw });
+    else done();
+    engine.lock();
+  };
 
   return (
     <>
       <canvas ref={canvas} className="stage" aria-label={manifest ? `3D walkthrough of ${manifest.name}` : '3D walkthrough'} />
 
-      <header className={`top ${entered ? '' : 'pre'}`}>
+      <header ref={toolbar} data-anm-tooltip="" data-anm-placement="bottom" className={`top ${entered ? '' : 'pre'}`}>
         <Glass as="a" href={BASE} className="brand pill" opts={{ shader: false, press: true }}><span className="mark" aria-hidden="true" />PLY<span className="scene-name">{manifest?.name ?? 'Loading'}</span></Glass>
-        <Glass as="button" className="search-pill pill" opts={{ shader: false, press: true }} onClick={() => { document.exitPointerLock?.(); setSearchOpen(true); }}>
+        <Glass as="button" className="search-pill pill" aria-label="Search places" opts={{ shader: false, press: true }} onClick={() => { document.exitPointerLock?.(); setSearchOpen(true); }}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <span>Search places</span><kbd>⌘K</kbd>
         </Glass>
         <div className="top-right">
           {entered && <Glass as="button" className={`tour-btn pill tag-btn ${tagMode ? 'on' : ''}`} opts={{ shader: false, press: true }}
             aria-pressed={tagMode} aria-label="Tag a place" title="Add a place to this twin: pick the spot on the splat (T)" onClick={() => { document.exitPointerLock?.(); setSearchOpen(false); setTagMode(v => !v); }}>＋<span className="tag-btn-l"> Tag a place</span></Glass>}
-          <Glass className="seg pill" opts={{ shader: false }} role="radiogroup" aria-label="Movement mode">
-            {(['fly', 'walk'] as Mode[]).map(m => <button key={m} role="radio" aria-checked={s?.mode === m} className={s?.mode === m ? 'on' : ''} onClick={() => engine?.setMode(m)}>{m === 'fly' ? 'Free' : 'Walk'}</button>)}
+          <Glass className="seg pill" data-anm-morphing-tabs="" opts={{ shader: false }} role="radiogroup" aria-label="Movement mode">
+            {(['fly', 'walk'] as Mode[]).map(m => <button key={m} data-anm-mtab-tab="" role="radio" aria-checked={s?.mode === m} className={s?.mode === m ? 'on' : ''} onClick={() => engine?.setMode(m)}>{m === 'fly' ? 'Free' : 'Walk'}</button>)}
           </Glass>
           {tour && entered && <Glass as="button" className={`tour-btn pill ${tour.playing ? 'on' : ''}`} opts={{ shader: false, press: true }} onClick={() => { if (tour.playing) tour.stop(); else { setViews(false); document.exitPointerLock?.(); tour.play(); } }}>{tour.playing ? '■ Stop tour' : '▶ Tour'}</Glass>}
           {tour && entered && <div className="views-wrap"><Glass as="button" className="tour-btn pill" opts={{ shader: false, press: true }} aria-expanded={views} onClick={() => setViews(v => !v)}>Views</Glass>
@@ -140,8 +155,8 @@ export function Walk() {
             href={(() => { const q = new URLSearchParams(location.search).get('scene'); return `${BASE}nav.html${q ? `?scene=${encodeURIComponent(q)}` : ''}`; })()}>AR nav</Glass>}
           {entered && engine && <QualityControl engine={engine} />}
           {entered && <Glass as="button" className="tour-btn pill opt" opts={{ shader: false, press: true }} title="Display exposure: [ dimmer, ] brighter, \\ reset" aria-label={`Exposure ${Math.round(exposure * 100)} percent`} onClick={() => setExposure(e => e >= 1.55 ? .7 : +(e + .1).toFixed(2))}>☀ {Math.round(exposure * 100)}%</Glass>}
-          <Glass as="button" className="icon pill opt" opts={{ shader: false, press: true }} aria-label="Controls" aria-pressed={help} onClick={() => setHelp(h => !h)}>?</Glass>
-          <Glass as="button" className="icon pill opt" opts={{ shader: false, press: true }} aria-label="Fullscreen" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>⤢</Glass>
+          <Glass as="button" className="icon pill opt" opts={{ shader: false, press: true }} aria-label="Controls" data-anm-tooltip-trigger="" data-anm-tooltip-content="Controls" data-anm-icon-button="" aria-pressed={help} onClick={() => setHelp(h => !h)}><span className="icon_button_wrap"><span data-anm-icon-button-icon="">?</span></span></Glass>
+          <Glass as="button" className="icon pill opt" opts={{ shader: false, press: true }} aria-label="Fullscreen" data-anm-tooltip-trigger="" data-anm-tooltip-content="Fullscreen" data-anm-icon-button="" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}><span className="icon_button_wrap"><span data-anm-icon-button-icon="">⤢</span></span></Glass>
         </div>
       </header>
 
@@ -172,7 +187,7 @@ export function Walk() {
         snap={() => snapPhoto(engine)} onApi={setPlacesApi} />}
       {engine && entered && <ClickToMove engine={engine} enabled={!tagMode && !cropOpen && !cmpOpen && !tour?.playing} />}
       {engine && entered && cropOpen && <CropPanel engine={engine} api={placesApi} onClose={() => setCropOpen(false)} />}
-      {toast && <div className="toast mono" role="status">{toast}</div>}
+      {toast && <div ref={annnimateRef} data-anm-gooey-toast="" data-anm-position="top-center" className="toast mono" role="status">{toast}</div>}
       {engine && entered && locOpen && <LocationPanel api={placesApi} onClose={() => setLocOpen(false)} />}
       {engine && entered && cmpOpen && manifest?.heldOut?.length && <CompareView engine={engine} list={manifest.heldOut} onClose={() => setCmpOpen(false)} />}
       {engine && entered && <Minimap engine={engine} manifest={manifest} extras={{ ...mapX, rooms: rooms?.rooms }} />}
@@ -184,20 +199,8 @@ export function Walk() {
       )}
       {engine && entered && roomHere && (rooms?.rooms.length ?? 0) > 1 && <div className="room-chip mono" role="status">{roomHere.name} · {roomHere.areaM2} m²</div>}
 
-      <div className={`gate ${entered ? 'gone' : ''}`}>
-        <div className="gate-inner">
-          <div className="wide eyebrow">Walkthrough</div>
-          <h1>{manifest?.name ?? 'Loading the space'}</h1>
-          {manifest?.notice && <p className="gate-notice">{manifest.notice.title && <b>{manifest.notice.title}. </b>}{manifest.notice.text}</p>}
-          {err ? <p className="err" role="alert">{err}. Check the scene link or try again.</p> : (
-            <>
-              <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((s?.progress ?? 0) * 100)} aria-label="Loading the space"><i style={{ transform: `scaleX(${s?.progress ?? 0})` }} /></div>
-              <p className="mono status">{ready ? 'Ready' : `Streaming splats · ${Math.round((s?.progress ?? 0) * 100)}%`}</p>
-              <button className="btn" disabled={!ready} onClick={enter}>{TOUCH ? 'Tap to explore' : 'Click to explore'}</button>
-            </>
-          )}
-        </div>
-      </div>
+      {!entered && <WalkGate manifest={manifest} base={base} progress={s?.progress ?? 0} ready={ready}
+        error={err} exit={exit} touch={TOUCH} enter={enter} />}
     </>
   );
 }
@@ -288,7 +291,7 @@ export function Minimap({ engine, manifest, extras }: { engine: WalkEngine; mani
     draw(); return () => cancelAnimationFrame(raf);
   }, [map, engine, S]);
   if (!map) return null;
-  return <Glass className="map" opts={{ radius: 14, shader: false }} style={{ position: 'fixed', right: 18, bottom: 18, left: 'auto', top: 'auto' }}><button type="button" className="map-b" aria-expanded={big} aria-label={`Map of the floor with your position. ${big ? 'Shrink' : 'Enlarge'} it`} onClick={() => setBig(b => !b)}><canvas ref={cv} style={{ width: S, height: S }} /></button><span className="wide map-l">{engine.levels[engine.level]?.name ?? 'Floor 01'}</span>
+  return <Glass className="map" opts={{ radius: 14, shader: false }}><button type="button" className="map-b" aria-expanded={big} aria-label={`Map of the floor with your position. ${big ? 'Shrink' : 'Enlarge'} it`} onClick={() => setBig(b => !b)}><canvas ref={cv} style={{ width: S, height: S }} /></button><span className="wide map-l">{engine.levels[engine.level]?.name ?? 'Floor 01'}</span>
     {engine.levels.length > 1 && <span className="map-floors">
       <button type="button" disabled={engine.level >= engine.levels.length - 1} aria-label="Go up a floor" onClick={() => engine.setLevel(engine.level + 1)}>▲</button>
       <button type="button" disabled={engine.level <= 0} aria-label="Go down a floor" onClick={() => engine.setLevel(engine.level - 1)}>▼</button>

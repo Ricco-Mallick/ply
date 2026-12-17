@@ -1,0 +1,19 @@
+/* Ported from Annnimate "Circle Transition" (annnimate.com), vendored via the Atlas library. */
+@view-transition { navigation:auto; }
+@media(prefers-reduced-motion:no-preference) {
+  :root:has([data-anm-circle-transition]) {
+    --cirtr-x:50vw; --cirtr-y:50vh; --cirtr-ease-out:cubic-bezier(.3,.9,.1,1);
+    --cirtr-r:hypot(max(var(--cirtr-x),100vw - var(--cirtr-x)),max(var(--cirtr-y),100vh - var(--cirtr-y)));
+  }
+  :root:has([data-anm-circle-transition])::view-transition-old(root) { animation:none; mix-blend-mode:normal; }
+  :root:has([data-anm-circle-transition])::view-transition-new(root) {
+    animation:cirtr-grow var(--cirtr-duration,.42s) var(--cirtr-ease-out) .08s both; mix-blend-mode:normal;
+  }
+}
+@keyframes cirtr-grow {
+  from { clip-path:circle(0 at var(--cirtr-x) var(--cirtr-y)); }
+  to { clip-path:circle(var(--cirtr-r) at var(--cirtr-x) var(--cirtr-y)); }
+}
+@media(prefers-reduced-motion:reduce) {
+  ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*) { animation:none !important; }
+}
