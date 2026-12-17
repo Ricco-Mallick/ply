@@ -97,7 +97,7 @@
   </style>
   <link rel="stylesheet" href="/src/model/model.css" />
 </head>
-<body>
+<body data-motion="model">
   <canvas id="stage" aria-label="Editable Three.js model of a captured room"></canvas>
 
   <div class="bar">
@@ -123,7 +123,7 @@
   </section>
 
   <aside id="outliner">
-    <h2>Objects <span id="outliner-count">0</span></h2>
+    <h2><span data-heading>Objects</span> <span id="outliner-count">0</span></h2>
     <div id="outliner-list"></div>
   </aside>
 
@@ -166,5 +166,6 @@
   <div id="hint">Walk: <b>W A S D</b> · look: click to capture the mouse · <b>X</b> wireframe · <b>M</b> measure · <b>/</b> find a place · click an object to select</div>
 
   <script type="module" src="./src/model/main.ts"></script>
+  <script type="module" src="/src/shared/motion.ts"></script>
 </body>
 </html>

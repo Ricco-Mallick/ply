@@ -24,7 +24,15 @@ const lidarUrl = params.get('lidar');   // a coloured point cloud (PLY) to look 
 type View = 'walk' | 'doll' | 'plan';
 const el = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const canvas = el<HTMLCanvasElement>('#stage');
-const show = (text: string) => { el('#status').textContent = text; };
+const show = (text: string) => {
+  const status = el('#status');
+  const match = /(\d+) objects$/.exec(text);
+  if (!match) { status.textContent = text; return; }
+  const count = document.createElement('span');
+  count.dataset.counter = '';
+  count.textContent = match[1];
+  status.replaceChildren(text.slice(0, match.index), count, ' objects');
+};
 const fmt = (n: number) => `${n.toFixed(2)} m`;
 const cell = (tag: string, text: string) => { const e = document.createElement(tag); e.textContent = text; return e; };   // object names come from shell.json: text, never HTML
 
@@ -656,7 +664,10 @@ function buildOutliner(s: Shell) {
     }
     list.appendChild(row);
   }
-  el('#outliner-count').textContent = `${drawable(s).length}`;
+  const count = document.createElement('span');
+  count.dataset.counter = '';
+  count.textContent = String(drawable(s).length);
+  el('#outliner-count').replaceChildren(count);
 }
 
 function refreshOutliner() {

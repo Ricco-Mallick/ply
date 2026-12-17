@@ -29,7 +29,7 @@
     @media (max-width: 720px) { .fig iframe { height: 460px; } .wrap { padding-top: calc(40px + var(--safe-top)); } .cta a { flex: 1 1 100%; justify-content: center; } }
   </style>
 </head>
-<body>
+<body data-motion="tutorial">
   <main class="wrap">
     <div class="eyebrow">Ply · capture tutorial</div>
     <h1>Film it like you'd <em>mow a lawn.</em></h1>
@@ -70,5 +70,6 @@
 
     <footer>Figure built with the isometric kit in <code>app/figures</code> — rebuild with <code>node app/figures/build-mower.mjs</code>.</footer>
   </main>
+  <script type="module" src="/src/shared/motion.ts"></script>
 </body>
 </html>

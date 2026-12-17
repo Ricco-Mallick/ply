@@ -50,12 +50,12 @@ export function Guide() {
 
   return (
     <div className="cap">
-      <header className="cap-top">
+      <header className="cap-top" data-floating="">
         <a className="lg brand pill" href={BASE}><span className="mark" aria-hidden="true" />PLY</a>
         <a className="cta-ghost" href={`${BASE}capture.html`}>Open the capture app →</a>
       </header>
 
-      <section className="cap-hero">
+      <section className="cap-hero" data-divider="">
         <div className="wide eyebrow">Capture guide · SOP</div>
         <h1>{title}</h1>
         {lead && <p className="lead" dangerouslySetInnerHTML={{ __html: marked.parseInline(lead) as string }} />}
@@ -68,7 +68,7 @@ export function Guide() {
           <ol>{toc.map(t => <li key={t.id}><a href={`#${t.id}`} className={active === t.id ? 'on' : ''}>{t.text}</a></li>)}</ol>
           {done.of > 0 && (
             <div className="progress">
-              <div className="mono">Pre-flight {done.n}/{done.of}</div>
+              <div className="mono">Pre-flight {done.n}/<span data-counter="">{done.of}</span></div>
               <div className="pbar"><i style={{ transform: `scaleX(${done.of ? done.n / done.of : 0})` }} /></div>
               {done.n > 0 && <button className="mono reset" onClick={reset}>Reset ticks</button>}
             </div>

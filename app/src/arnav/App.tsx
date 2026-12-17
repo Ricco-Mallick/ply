@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
+import { Cloud } from '../shared/Cloud';
 /* The AR navigation page (/ply/nav.html?scene=...&to=...): pick how to run, allow the camera, line up, search a place,
    follow the line. Every failure says what to do next, and Rehearsal always works, so a demo never dead-ends. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -91,7 +92,7 @@ function Live({ nav, onLeave }: { nav: ArNav; onLeave: () => void }) {
         <span className="an-pill mono">{MODES[nav.mode].name}{nav.fit ? ` · lined up${nav.lockedBy === 'sheet' ? ' to sheet' : nav.fit.rms ? ` ±${nav.mode === 'lite' ? `${nav.fit.rms.toFixed(0)}°` : `${Math.round(nav.fit.rms * 100)} cm`}` : ''}` : ''}</span>
         <button className="an-x" onClick={onLeave} aria-label="Leave AR">×</button>
       </div>
-      {sim && !sim.loaded && <div className="an-loading mono">{sim.progress < 0 ? 'The twin could not load' : `Loading twin ${Math.round(sim.progress * 100)}%`}</div>}
+      {sim && !sim.loaded && <div className="an-loading mono">{sim.progress >= 0 && <Cloud manifest={nav.data.manifest} base={nav.data.base} progress={sim.progress} />}{sim.progress < 0 ? 'The twin could not load' : `Loading twin ${Math.round(sim.progress * 100)}%`}</div>}
       {nav.phase === 'align' && nav.mode === 'lite' && <div className="an-cross" aria-hidden="true" />}
       {nav.phase === 'align' && t && (
         <div className="an-card">

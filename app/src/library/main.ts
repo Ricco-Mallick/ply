@@ -21,7 +21,7 @@ const sceneUrl = (id: string) => `${API}/v1/scenes/${id}/scene.json`;
 const BADGE: Record<string, string> = { done: 'ready', review: 'needs review', running: 'running', queued: 'queued', failed: 'failed' };
 
 app.innerHTML = `
-<header class="top">
+<header class="top" data-floating>
   <a class="brand" href="./"><span class="mark" aria-hidden="true"></span>PLY</a>
   <span class="sec mono">Library</span>
   <span class="grow"></span>
@@ -30,7 +30,7 @@ app.innerHTML = `
 </header>
 
 <main>
-  <section class="intro">
+  <section class="intro" data-divider>
     <div class="wide eyebrow">Your team</div>
     <h1>Every capture, <em>one place</em></h1>
     <p class="lead">Finished twins, jobs still running and runs that failed, whichever device they came from. Enter the team code once; this browser remembers it.</p>
@@ -63,7 +63,7 @@ const DEMOS: { name: string; note: string; walk: string; model?: string }[] = [
 $('#demos').innerHTML = DEMOS.map(d => `
   <article class="card">
     <h3>${d.name}</h3>
-    <p>${d.note}</p>
+    <p>${d.note.replace(/[0-9][0-9,]*(?:\.[0-9]+)?/g, '<span data-counter>$&</span>')}</p>
     <div class="row"><a class="btn sm" href="${d.walk}">Walk it</a>${d.model ? `<a class="ghost sm" href="${d.model}">Model</a>` : ''}</div>
   </article>`).join('');
 

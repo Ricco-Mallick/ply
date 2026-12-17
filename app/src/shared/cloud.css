@@ -1,0 +1,15 @@
+/* Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE. */
+.reconstruction { position:absolute; visibility:hidden; pointer-events:none; }
+.reconstruction.online { visibility:visible; position:relative; height:clamp(180px,48svh,620px); width:min(100%,1100px); }
+.reconstruction canvas { width:100%; height:100%; display:block; }
+.gate:has(.online) { align-content:safe center; row-gap:16px; transition:none; background:radial-gradient(ellipse at 48% 30%,#17254a,#070b14 70%); }
+.gate:has(.online) .status { position:absolute; clip-path:inset(50%); }
+.readout { display:flex; align-items:center; gap:.5ch; position:absolute; inset:auto 0 0; margin:auto; width:min(100%,460px); color:#ffd973; font:11px/1.4 'Space Mono',monospace; letter-spacing:.04em; text-shadow:0 1px 6px #070b14; }
+.readout b { margin-left:auto; color:white; white-space:nowrap; }
+.an-loading:has(.online) { width:min(90vw,380px); border-radius:20px; pointer-events:none; font-size:0; }
+.an-loading .reconstruction.online { height:min(28svh,230px); }
+@media(max-width:480px){.readout {font-size:9px}}
+@media(max-height:720px){.gate .reconstruction.online {height:32svh}}
+@media(prefers-reduced-motion:reduce){.gate.gate { transition:none; }}
+.readout b > span { display:inline-block; position:relative; height:1em; line-height:1; overflow:hidden; width:3ch; text-align:right; vertical-align:middle; }
+.percent-reel { position:absolute; inset:0; white-space:pre; -webkit-text-fill-color:currentColor; }

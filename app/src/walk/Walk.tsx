@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
+import { Cloud, type Exit } from '../shared/Cloud';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { WalkEngine, type Mode } from './engine';
 import { loadManifest, type SceneManifest } from './scene';
@@ -94,8 +95,10 @@ export function Walk() {
     const id = i >= 0 && j >= 0 && i < m.width && j < m.height ? r.label[j * m.width + i] : -1;
     return id >= 0 ? r.rooms[id] : null;
   })();
+  const exit = useRef<Exit>(null);
+  const finish = () => exit.current ? exit.current(() => setEntered(true)) : setEntered(true);
   const s = engine?.state; const err = loadErr ?? s?.error ?? null; const ready = !!s?.loaded;
-  const enter = () => { if (!ready || !engine) return; setEntered(true); engine.lock(); };
+  const enter = () => { if (!ready || !engine) return; finish(); engine.lock(); };
 
   return (
     <>
@@ -185,9 +188,10 @@ export function Walk() {
       {engine && entered && roomHere && (rooms?.rooms.length ?? 0) > 1 && <div className="room-chip mono" role="status">{roomHere.name} · {roomHere.areaM2} m²</div>}
 
       <div className={`gate ${entered ? 'gone' : ''}`}>
+        {!entered && manifest && base && !err && !s?.error && <Cloud manifest={manifest} base={base} progress={s?.progress ?? 0} ready={ready} exit={exit} />}
         <div className="gate-inner">
           <div className="wide eyebrow">Walkthrough</div>
-          <h1>{manifest?.name ?? 'Loading the space'}</h1>
+          <h1 key={manifest?.name}>{manifest?.name ?? 'Loading the space'}</h1>
           {manifest?.notice && <p className="gate-notice">{manifest.notice.title && <b>{manifest.notice.title}. </b>}{manifest.notice.text}</p>}
           {err ? <p className="err" role="alert">{err}. Check the scene link or try again.</p> : (
             <>
