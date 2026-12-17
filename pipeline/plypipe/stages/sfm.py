@@ -429,7 +429,7 @@ class RefillClock:
 
     def may_start_round(self) -> bool:
         """REFILL_MIN_ROUND_S left, or half the limit when that is shorter (a 30 s limit still gets its first round)."""
-        return self.left() >= min(REFILL_MIN_ROUND_S, self.limit_s / 2)
+        return self.limit_s > 0 and self.left() >= min(REFILL_MIN_ROUND_S, self.limit_s / 2)   # 0 = no refill, even when the clock has not ticked
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

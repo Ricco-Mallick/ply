@@ -149,6 +149,7 @@ function resize() {
 // ---------------------------------------------------------------- views
 function bounds() {
   const box = new THREE.Box3().setFromObject(room ?? new THREE.Object3D());
+  if (box.isEmpty() && meshLayer) box.setFromObject(meshLayer);   // a mesh-only scene (no walls): frame the mesh
   return box.isEmpty() ? new THREE.Box3(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 3, 5)) : box;
 }
 
@@ -184,8 +185,11 @@ function setView(next: View) {
     walked.set(centre.x, 0, centre.z);
   } else if (next === 'doll') {
     controls.enabled = true;
-    controls.target.copy(centre).setY(floorWorld() + size.y * 0.35);
-    camera.position.copy(centre).add(new THREE.Vector3(size.x * 0.75, size.x * 0.85, size.z * 0.9));
+    const meshOnly = new THREE.Box3().setFromObject(room ?? new THREE.Object3D()).isEmpty() && !!meshLayer;
+    const r = Math.max(size.x, size.y, size.z);
+    controls.target.copy(centre).setY(meshOnly ? centre.y : floorWorld() + size.y * 0.35);
+    camera.position.copy(centre).add(meshOnly ? new THREE.Vector3(r * 0.5, r * 0.3, r * 1.4)   // a scan fragment: stand back from its face
+      : new THREE.Vector3(size.x * 0.75, size.x * 0.85, size.z * 0.9));
     controls.update();
   } else {
     controls.enabled = true;
@@ -828,4 +832,12 @@ addEventListener('resize', resize);
 resize();
 loop();
 const ready = loadLidar().then((done) => { if (!done) return load(); }).catch((e) => show(`could not load: ${e}`));
+// ?mesh=<file>, or a scene that is only a mesh (its shell has no walls): open with the mesh showing and framed,
+// rather than an empty stage waiting for the Mesh button
+void ready.then(async () => {
+  const meshOnly = !!shell && !shell.walls?.length && !!sceneDoc?.mesh?.file;
+  if (!params.get('mesh') && !meshOnly) return;
+  if (!meshLayer) await toggleMesh();
+  setView(view);
+});
 void openPlaceSearch();
