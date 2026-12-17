@@ -53,11 +53,11 @@ export function Start({ onRecord, onScan, onUpload, onLidar, onOpen, onJob }: { 
           <span className="choice-d">One or more clips of the same space. Drop them here or pick from your files.</span>
         </Glass>
         <input ref={file} type="file" accept="video/*" multiple hidden onChange={e => pick(e.target.files)} />
-        <Glass as="button" className="choice" opts={{ press: true, radius: 22 }} onClick={() => zip.current?.click()}>
+        <Glass className="choice lidar" opts={{ press: true, radius: 22 }}>
           <span className="choice-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" /><path d="M6.4 6.4a7.9 7.9 0 0 0 0 11.2M17.6 17.6a7.9 7.9 0 0 0 0-11.2" /><path d="M3.4 3.4a12.2 12.2 0 0 0 0 17.2M20.6 20.6a12.2 12.2 0 0 0 0-17.2" opacity=".5" /></svg></span>
-          <span className="choice-t">LiDAR + video<i className="pill-ios mono">iPhone Pro</i></span>
+          <button type="button" className="choice-t" onClick={() => zip.current?.click()}>LiDAR + video<i className="pill-ios mono">iPhone Pro</i></button>
           <span className="choice-d">Record with the free Stray Scanner app, compress the scan's folder in Files, and upload the zip here. Real metres and a level floor from the phone's tracking, LiDAR depth for every frame.</span>
-          <span className="choice-note mono">iPhone 12 Pro or later · <a href={`${BASE}guide.html#iphone-lidar`} onClick={e => e.stopPropagation()}>how to record</a></span>
+          <span className="choice-note mono">iPhone 12 Pro or later · <a href={`${BASE}guide.html#iphone-lidar`}>how to record</a></span>
         </Glass>
         <input ref={zip} type="file" accept=".zip,application/zip" multiple hidden onChange={e => { pick(e.target.files); e.target.value = ''; }} />
       </div>

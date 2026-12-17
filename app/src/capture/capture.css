@@ -345,3 +345,16 @@ main, .ar-intro, .ar-preview { padding-inline: max(18px, var(--safe-side)); }
   .invite-input, .adv-row input, .adv-row select { font-size: 16px; }
   .actions .btn { flex: 1 1 auto; padding-inline: 16px; }
 }
+
+/* Stretch the file picker across its card while keeping help a separate link. */
+.lidar:nth-child(odd of .choice) { grid-column: 1 / -1; }
+.lidar .choice-t { position: static; z-index: 2; padding: 0; background: none; border: 0; }
+.lidar .choice-t::after { content: ""; position: absolute; inset: 0; z-index: 2; }
+.lidar .choice-note { z-index: 3; pointer-events: none; }
+.lidar a { pointer-events: auto; color: var(--glow); text-underline-offset: 3px; }
+.lidar:focus-within, .lidar:hover { border-color: var(--amber); }
+@media (max-width: 355px) {
+  .live-row { gap: 4px; }
+  .mini { width: 100%; min-width: 0; padding-inline: 0; }
+  .mini canvas { max-width: 100%; }
+}
