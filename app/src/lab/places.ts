@@ -12,6 +12,8 @@ export interface Place {
       writes it only for furniture standing askew; boxes along the scene's axes have none) */
   ai?: { cls: string; conf: number; half: [number, number, number]; yaw?: number };
   pinned?: boolean;
+  /** a seat: where the chair itself is (p is the standing spot in front of it, where routes end) */
+  seat?: [number, number, number];
   /** the place's info card: a note, an http(s) link, a small photo of the spot (JPEG data URL) */
   info?: PlaceInfo;
 }
@@ -85,6 +87,10 @@ export function clearance(g: OccupancyGrid) {
    as long as the shortest the walker fits along: no route costs more than DETOUR × its length, and the shortest costs
    at most that. */
 const PREFER: [number, number, number] = [.23, Math.SQRT1_2, 1.09], LEAST: [number, number, number] = [0, .5, 1];
+/** LEAST for twins with numbered seats (Navigator's `squeeze`): the legroom between auditorium rows is narrower than the
+    walker on a 10 cm grid, so a route to a seat may run up to 4 cm inside the walker's radius, rather than every seat
+    being a pocket that routes to the same aisle. */
+const SQUEEZE: [number, number, number] = [-.04, 0, 1];
 /** The most a route is lengthened to keep clear of walls, as a factor of the shortest route the walker fits along. */
 export const DETOUR = 1.2;
 /** A destination whose floor spot lies in a pocket smaller than this (m², where the walker fits: the floor between two
@@ -97,10 +103,11 @@ export class Navigator {
   /** connected areas where the walker fits (clearance >= the LEAST need), 0 where it does not; and each area's cells */
   comp: Int32Array; compCells: number[];
   /** `radius`: the walker's (walk/walker.ts RADIUS), which every route keeps clear of the walls. */
-  constructor(grid: OccupancyGrid, radius: number) {
-    this.grid = grid; this.radius = radius;
+  least: [number, number, number];
+  constructor(grid: OccupancyGrid, radius: number, squeeze = false) {
+    this.grid = grid; this.radius = radius; this.least = squeeze ? SQUEEZE : LEAST;
     this.clr = clearance(grid); const m = grid.meta; this.w = m.width; this.h = m.height; this.cell = m.cell; this.ox = m.origin[0]; this.oz = m.origin[1];
-    [this.comp, this.compCells] = this.areas(this.need(...LEAST));
+    [this.comp, this.compCells] = this.areas(this.need(...this.least));
   }
   idx(x: number, z: number) { return [Math.floor((x - this.ox) / this.cell), Math.floor((z - this.oz) / this.cell)] as const; }
   pos(i: number, j: number): [number, number] { return [this.ox + (i + .5) * this.cell, this.oz + (j + .5) * this.cell]; }
@@ -159,7 +166,7 @@ export class Navigator {
       string-pulled to straight runs. From the floor spot nearest `from` to the one nearest `to` that can be reached from
       it. Returns floor points (x, z) or null. */
   route(from: [number, number], to: [number, number]): [number, number][] | null {
-    const least = this.need(...LEAST), prefer = this.need(...PREFER);
+    const least = this.need(...this.least), prefer = this.need(...PREFER);
     const a = this.nearestFree(from[0], from[1], least); if (!a) return null;
     const id = this.comp[a[1] * this.w + a[0]];
     let b = this.nearestFree(to[0], to[1], least);

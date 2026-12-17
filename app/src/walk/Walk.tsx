@@ -7,6 +7,7 @@ import { loadManifest, type SceneManifest } from './scene';
 import { Glass } from '../shared/Glass';
 import { Tour, autoTour, SHOT_NAMES } from './tour';
 import { PlacesLayer, type PlacesApi } from './Places';
+import { MapNav, LidarToggle } from './MapNav';
 import { ClickToMove, CropPanel, ShareMenu } from './ViewTools';
 import { CompareView, LocationPanel, downloadPack } from './TwinTools';
 import { findRooms, type Room } from './rooms';
@@ -131,6 +132,7 @@ export function Walk() {
           {tour && entered && <Glass as="button" className={`tour-btn pill ${tour.playing ? 'on' : ''}`} opts={{ shader: false, press: true }} onClick={() => { if (tour.playing) tour.stop(); else { setViews(false); document.exitPointerLock?.(); tour.play(); } }}>{tour.playing ? '■ Stop tour' : '▶ Tour'}</Glass>}
           {tour && entered && <div className="views-wrap"><Glass as="button" className="tour-btn pill" opts={{ shader: false, press: true }} aria-expanded={views} onClick={() => setViews(v => !v)}>Views</Glass>
             {views && <Glass className="views-menu" opts={{ radius: 14, shader: false }}>{tour.keys.map((_, i) => <button key={i} onClick={() => { setViews(false); document.exitPointerLock?.(); tour.goTo(i); }}><span className="mono">{String(i + 1).padStart(2, '0')}</span>{SHOT_NAMES[i] ?? `View ${i + 1}`}</button>)}</Glass>}</div>}
+          {entered && engine && <LidarToggle engine={engine} base={base} />}
           {entered && shell?.walls?.length && <Glass as="button" className={`tour-btn pill opt ${measured ? 'on' : ''}`} opts={{ shader: false, press: true }} aria-pressed={measured} title="Measured shell: walls and object boxes from the solve" onClick={() => setMeasured(v => !v)}>Measured</Glass>}
           {entered && engine && <ShareMenu engine={engine} name={manifest?.name ?? 'Twin'} onToast={setToast} onPack={base ? () => { void downloadPack(engine, base, manifest?.name ?? 'Twin', setToast); } : undefined} />}
           {entered && EMBED && <Glass as="a" className="tour-btn pill" opts={{ shader: false, press: true }} href={(() => { const u = new URL(location.href); u.searchParams.delete('embed'); return u.href; })()} target="_blank" rel="noopener" title="Open the full walkthrough">Open in Ply ↗</Glass>}
@@ -190,7 +192,7 @@ export function Walk() {
       {toast && <div ref={annnimateRef} data-anm-gooey-toast="" data-anm-position="top-center" className="toast mono" role="status">{toast}</div>}
       {engine && entered && locOpen && <LocationPanel api={placesApi} onClose={() => setLocOpen(false)} />}
       {engine && entered && cmpOpen && manifest?.heldOut?.length && <CompareView engine={engine} list={manifest.heldOut} onClose={() => setCmpOpen(false)} />}
-      {engine && entered && <Minimap engine={engine} manifest={manifest} extras={{ ...mapX, rooms: rooms?.rooms }} />}
+      {engine && entered && <MapNav engine={engine} manifest={manifest} extras={{ ...mapX, rooms: rooms?.rooms }} places={arData.places} onRoute={id => placesApi?.route?.(id)} />}
       {entered && manifest?.notice && noticeOpen && (
         <div className="demo-note scene-notice" role="note">
           <button className="scene-notice-x" aria-label="Close this note" onClick={() => setNoticeOpen(false)}>×</button>

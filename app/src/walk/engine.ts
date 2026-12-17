@@ -191,6 +191,52 @@ export class WalkEngine {
   }
   private glide: ((dt: number) => void) | null = null;
 
+  /** The laser scan as coloured points (lidar.bin next to the scene: u32 count, f32 xyz × n, u8 rgb × n, scene frame).
+      'mix' draws it over the splats, 'only' hides the splats so the scan stands alone. */
+  /** Motion resolution: while the camera moves the frame is drawn at 70% of its pixel ratio (every splat re-sorts each
+      frame then, and the eye does not see the softness in motion); 300 ms after it stops, full sharpness is back.
+      ?motion=0 turns it off. */
+  private motionLow = false; private motionStill = 0; private lastCam = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
+  private motionOff = typeof location !== 'undefined' && new URLSearchParams(location.search).get('motion') === '0';
+  private motionRes(now: number) {
+    if (this.motionOff) return;
+    const c = this.camera.position, L = this.lastCam;
+    const moving = Math.abs(c.x - L.x) + Math.abs(c.y - L.y) + Math.abs(c.z - L.z) > 1e-4 || Math.abs(this.state.yaw - L.yaw) + Math.abs(this.pitch - L.pitch) > 1e-4;
+    L.x = c.x; L.y = c.y; L.z = c.z; L.yaw = this.state.yaw; L.pitch = this.pitch;
+    const full = Math.min(devicePixelRatio, this.dprCap);
+    if (moving) {
+      this.motionStill = now;
+      if (!this.motionLow) { this.motionLow = true; this.renderer.setPixelRatio(Math.max(.6, full * .7)); }
+    } else if (this.motionLow && now - this.motionStill > 300) { this.motionLow = false; this.renderer.setPixelRatio(full); }
+  }
+  /** set while a full-screen panel hides the twin: the loop skips rendering */
+  paused = false;
+  lidar: THREE.Points | null = null; lidarMode: 'off' | 'mix' | 'only' = 'off'; private lidarLoading: Promise<boolean> | null = null;
+  async loadLidar(url: string): Promise<boolean> {
+    if (this.lidar) return true;
+    this.lidarLoading ??= (async () => {
+      try {
+        const r = await fetch(url); if (!r.ok) return false;
+        const buf = await r.arrayBuffer(); const n = new DataView(buf).getUint32(0, true);
+        if (!n || buf.byteLength < 4 + n * 15) return false;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf, 4, n * 3), 3));
+        g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(buf, 4 + n * 12, n * 3), 3, true));
+        const m = new THREE.PointsMaterial({ size: 0.022, sizeAttenuation: true, vertexColors: true });
+        this.lidar = new THREE.Points(g, m); this.lidar.visible = false; this.lidar.frustumCulled = false; this.scene.add(this.lidar);
+        return true;
+      } catch (e) { console.warn('[ply] lidar failed to load', e); return false; }
+    })();
+    return this.lidarLoading;
+  }
+  setLidarMode(mode: 'off' | 'mix' | 'only') {
+    this.lidarMode = mode;
+    if (this.lidar) this.lidar.visible = mode !== 'off';
+    // Spark draws every SplatMesh in the scene whatever its visible flag says: take the twin out to show the scan alone
+    if (this.splat) { if (mode === 'only') this.scene.remove(this.splat); else if (!this.splat.parent) this.scene.add(this.splat); }
+    this.emit();
+  }
+
   /** The frame as a picture: rendered now and read back in the same task, so no preserved buffer is needed. */
   snapshot(maxW = 1600, type = 'image/png', quality = .9): string {
     this.renderer.render(this.scene, this.camera);
@@ -307,6 +353,9 @@ export class WalkEngine {
     if (document.hidden) { this.statT = this.statN = this.statWorst = 0; return; }
     if (!this.manual) this.step(dt);
     for (const f of this.frameHooks) f(dt, now / 1000);
+    // a full-screen panel covers the twin (the map): keep walking and guiding, but leave the GPU to the panel
+    if (this.paused) { this.statT = this.statN = this.statWorst = 0; return; }
+    this.motionRes(now);
     this.renderer.render(this.scene, this.camera); glassFrame(dt);
     // a gap over a second is a hidden tab or a breakpoint, not a frame
     if (raw < 1000) { this.statT += raw; this.statN++; this.statWorst = Math.max(this.statWorst, raw); }
@@ -337,7 +386,7 @@ export class WalkEngine {
       if (this.dropFps) this.idleDrops = fps < this.dropFps * 1.05 ? this.idleDrops + 1 : 0;
       if (this.idleDrops >= 2) return;
       this.lastDrop = now; this.dropFps = fps;
-      const setDpr = (v: number) => { this.dprCap = v; this.renderer.setPixelRatio(Math.min(devicePixelRatio, v)); };
+      const setDpr = (v: number) => { this.dprCap = v; this.renderer.setPixelRatio(Math.min(devicePixelRatio, v) * (this.motionLow ? .7 : 1)); };
       if (this.dprCap > 1.0) setDpr(Math.max(1.0, this.dprCap - 0.25));
       else if (budget > P.floor) { this.dropBudget = budget; spark.lodSplatCount = Math.max(P.floor, Math.round(budget * 0.75)); }
       else if (this.dprCap > P.dprMin) setDpr(Math.max(P.dprMin, this.dprCap - 0.25));
