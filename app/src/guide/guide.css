@@ -70,3 +70,22 @@
   .toc a.on { border: 1px solid var(--accent); padding: 8px 12px; }
   .toc a::before { content: none; }
 }
+
+.cap { padding-inline: max(20px, var(--safe-side)); }
+.cap-top { flex-wrap: wrap; }
+.toc, .pattern { padding: 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); }
+.pattern { max-width: 720px; }
+.toc, .prose { min-width: 0; }
+.prose { overflow-wrap: anywhere; }
+.prose h2 { scroll-margin-top: calc(24px + var(--safe-top)); }
+.toc a.on { background: #ffb84d10; }
+@media (min-width: 861px) {
+  .toc { top: calc(20px + var(--safe-top)); max-height: calc(100dvh - 80px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; }
+}
+@media (max-width: 860px) {
+  .cap-body { grid-template-columns: minmax(0, 1fr); }
+  .toc ol { padding: 6px; margin: -6px; }
+  .toc a, .toc a.on { padding: 11px 14px; }
+  .progress { margin-top: 16px; }
+  .pattern { padding: 10px; margin-top: 24px; }
+}

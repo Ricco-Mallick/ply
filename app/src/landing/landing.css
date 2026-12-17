@@ -202,3 +202,32 @@ header > *{pointer-events:auto}
 .hdr-right{display:flex; align-items:center; gap:10px; pointer-events:auto}
 .skip{display:inline-flex; gap:8px; align-items:center; height:36px; padding:0 14px; margin-right:10px; border-radius:999px; border:1px solid var(--lg-edge); background:none; color:var(--fg); font-size:10px; opacity:0; pointer-events:none; transition:opacity .4s, border-color .3s}
 .skip:hover{border-color:var(--accent)} .skip span{color:var(--accent)}
+
+.hero > div::before {
+  background: radial-gradient(closest-side, #070b14dc, #14204085 62%, transparent);
+}
+.cta, .btn:not(.ghost) { background: var(--action); color: var(--ink); }
+.cta:focus-visible { outline-offset: -4px; outline-color: var(--ink); }
+.final .btn { border-radius: 999px; justify-content: center; box-sizing: border-box; }
+header { padding-inline: var(--safe-side); }
+@media (max-width: 600px) {
+  header { top: calc(14px + var(--safe-top)); }
+  .hero { padding-inline: 16px; }
+  .hero p { margin-top: 16px; font-size: 15px; }
+  .sub-gate .mono { letter-spacing: .1em; font-size: 9px; }
+  .final { gap: 14px; padding-inline: 16px; }
+  .final .row { width: min(300px, 100%); gap: 8px; }
+  .final .btn { width: 100%; }
+  .final .next { gap: 5px; border-radius: 16px; font-size: 9px; }
+  .replay { white-space: nowrap; }
+}
+@media (max-height: 540px) {
+  header { top: calc(8px + var(--safe-top)); }
+  .hero h1 { font-size: clamp(28px, 10dvh, 48px); }
+  .hero p { margin-top: 8px; font-size: 13px; line-height: 1.4; }
+  .cta-wrap, .sub-gate { margin-top: 8px; }
+  .sub-gate .mono, .final .next { display: none; }
+  .final { gap: 10px; }
+  .final .big { font-size: 38px; }
+  .replay { bottom: calc(8px + var(--safe-bottom)); }
+}
