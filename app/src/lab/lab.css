@@ -1,4 +1,5 @@
 /* Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE. */
+body { --light-x: 74%; --light-y: 12%; --blue-at: 29% 36%; }
 /* Design lab: the walkthrough HUD (walk.css) plus every switchable feature design. */
 .dim { color: var(--dim); }
 .top { z-index: 16; }

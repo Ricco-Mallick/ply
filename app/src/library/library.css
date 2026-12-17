@@ -23,7 +23,7 @@ main { max-width: 1120px; margin: 0 auto; padding: clamp(26px, 5vw, 60px) clamp(
 .list, .demo { margin-top: clamp(28px, 4vw, 48px); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 14px; }
 .card { border: 1px solid var(--line); border-radius: 16px; padding: 16px 16px 14px; background: linear-gradient(170deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .012)); display: flex; flex-direction: column; gap: 8px; min-height: 128px; }
-.card.dim { opacity: .82; }
+
 .chead { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
 .card h3 { margin: 0; font: 600 16px/1.25 var(--font-body); }
 .card p { margin: 0; color: var(--muted); font-size: 12.5px; }
@@ -60,3 +60,21 @@ main { max-width: 1120px; margin: 0 auto; padding: clamp(26px, 5vw, 60px) clamp(
   .top .ghost { padding-inline: 10px; font-size: 12px; }
   .code button { flex: 1; }
 }
+
+body {
+  --light-x: 90%; --light-y: 17%; --blue-at: 57% 9%;
+  --shade: linear-gradient(90deg, #070b14e6 30%, #070b14ce 57%, transparent 81%);
+}
+.code input, .card { background: #0b1220f2; }
+.code input::placeholder, .id, .foot { color: var(--muted); }
+
+.foot { background: var(--bg); }
+@media (max-width: 1000px) {
+  body { --light-y: 67%; --shade: linear-gradient(#070b14e6 25%, transparent 62%); }
+  .list .eyebrow, .demo .eyebrow { width: fit-content; padding: 6px 10px; background: var(--ink); border-radius: 8px; }
+  .intro { padding: 18px; border-radius: 18px; background: #0b1220e6; }
+}
+
+/* Ghost buttons sit over the bright backdrop clouds: give them a dark glass base so the label stays readable. */
+.ghost { background: rgba(7, 11, 20, .62); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: var(--fg); }
+.ghost:hover { background: rgba(7, 11, 20, .78); }

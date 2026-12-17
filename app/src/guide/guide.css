@@ -89,3 +89,18 @@
   .progress { margin-top: 16px; }
   .pattern { padding: 10px; margin-top: 24px; }
 }
+
+body {
+  --light-x: 91%; --light-y: 29%; --blue-at: 53% 58%;
+  --shade: linear-gradient(90deg, #070b14eb 28%, #070b14c9 59%, transparent 83%);
+}
+.cta-ghost { background: var(--ink); padding-inline: 16px; border-radius: 99px; }
+.prose { padding: clamp(16px, 3vw, 36px); border: 1px solid var(--line); border-radius: 18px; }
+.prose, .toc, .pattern { background: #0b1220f2; }
+@media (max-width: 1100px) {
+  body {
+    --light-y: 72%;
+    --shade: linear-gradient(#070b14ed 38%, transparent 68%);
+  }
+  .cap-hero { background: linear-gradient(#070b1400, #070b14d9 32%, #070b14d9 65%, transparent 85%); }
+}

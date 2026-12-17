@@ -1,4 +1,5 @@
 /* Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE. */
+body { --light-x: 85%; --light-y: 70%; --blue-at: 38% 84%; }
 :root {
   --edge: max(16px, var(--safe-side));
   --rail-top: calc(76px + var(--safe-top));
