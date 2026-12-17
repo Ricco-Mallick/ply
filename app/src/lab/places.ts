@@ -12,6 +12,8 @@ export interface Place {
       writes it only for furniture standing askew; boxes along the scene's axes have none) */
   ai?: { cls: string; conf: number; half: [number, number, number]; yaw?: number };
   pinned?: boolean;
+  /** a seat: where the chair itself is (p is the standing spot in front of it, where routes end) */
+  seat?: [number, number, number];
   /** the place's info card: a note, an http(s) link, a small photo of the spot (JPEG data URL) */
   info?: PlaceInfo;
 }

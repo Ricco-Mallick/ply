@@ -301,3 +301,25 @@ html.embed .map canvas { width: 120px !important; height: 120px !important; }
   .tag-field input, .tag-field textarea { font-size: 16px; }
   .top .q-num { font-size: 10px; }
 }
+/* MapNav: round heading-up minimap and the full map (MapNav.tsx) */
+.mapnav-mini { position: fixed; z-index: 9; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); padding: 6px; border-radius: 999px; }
+.mapnav-mini-b { all: unset; display: block; cursor: zoom-in; border-radius: 999px; }
+.mapnav-mini-b:focus-visible { outline: 2px solid #1A73E8; outline-offset: 3px; }
+.mapnav-mini canvas { display: block; border-radius: 999px; box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+.mapnav-mini-hint { position: absolute; left: 50%; bottom: -16px; transform: translateX(-50%); font-size: 9px; color: var(--muted); white-space: nowrap; }
+.mapnav-mini .map-floors { left: -34px; bottom: 6px; }
+.mapnav-full { position: fixed; inset: 0; z-index: 40; background: rgba(6,9,15,.72); backdrop-filter: blur(4px); }
+.mapnav-canvas { position: absolute; inset: 14px; width: calc(100% - 28px); height: calc(100% - 28px); border-radius: 18px; touch-action: none; cursor: grab; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.mapnav-canvas:active { cursor: grabbing; }
+.mapnav-bar { position: absolute; top: 26px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px; }
+.mapnav-seg { display: flex; gap: 4px; }
+.mapnav-seg button, .mapnav-x { border: 0; border-radius: 11px; padding: 8px 14px; font: 600 12px/1 var(--font-body, system-ui); background: transparent; color: var(--fg); cursor: pointer; }
+.mapnav-seg button.on { background: #1A73E8; color: #fff; }
+.mapnav-seg button:disabled { opacity: .4; cursor: default; }
+.mapnav-x { font-size: 18px; padding: 6px 12px; }
+.mapnav-zoom { position: absolute; right: 30px; bottom: 40px; display: flex; flex-direction: column; gap: 8px; }
+.mapnav-zoom > * { width: 42px; height: 42px; display: grid; place-items: center; font: 600 20px/1 system-ui; color: var(--fg); cursor: pointer; }
+.mapnav-legend { position: absolute; left: 30px; top: 26px; max-width: 280px; padding: 10px 14px; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+.mapnav-legend b { color: var(--fg); font-size: 12.5px; }
+.mapnav-toast { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); padding: 10px 18px; font: 600 13px/1 var(--font-body, system-ui); color: var(--fg); }
+@media (max-width: 640px) { .mapnav-mini { transform: scale(.8); transform-origin: bottom right; } .mapnav-legend { display: none; } }

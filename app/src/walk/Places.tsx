@@ -60,7 +60,9 @@ const failureText = (res: SaveResult) => res.kind === 'offline'
 
 /** What the walkthrough can ask of the places layer beyond pins: the team's saved view (crop) and saving a new one
     through the same save path (team code prompt, local fallback) the pins use. */
-export interface PlacesApi { view: SceneView | undefined; saveView: (v: SceneView | null) => void }
+export interface PlacesApi { view: SceneView | undefined; saveView: (v: SceneView | null) => void;
+  /** start a route to a place (the map's tap-to-go); null ends the route */
+  route?: (id: string | null) => void }
 
 export function PlacesLayer({ engine, base, entered, onMap, onData, searchOpen, onSearch, tagMode, onTagMode, snap, onApi }: {
   engine: WalkEngine; base: URL | null; entered: boolean; onMap: (m: MapExtras) => void;
@@ -113,11 +115,12 @@ export function PlacesLayer({ engine, base, entered, onMap, onData, searchOpen, 
   useEffect(() => { if (engine.state.loaded) engine.setCrop(view?.crop ?? null); }, [engine.state.loaded, view]);
   const pushRef = useRef<(v: SceneView | null) => void>(() => {});
   pushRef.current = v => { void push(places ?? [], savedCode(), v); };
-  useEffect(() => { onApi?.({ view, saveView: v => pushRef.current(v) }); }, [view, onApi]);
+  useEffect(() => { onApi?.({ view, saveView: v => pushRef.current(v), route: id => { setDest(id); setGuide(false); } }); }, [view, onApi]);
   useEffect(() => { if (places) onData?.({ places, nav }); }, [places, nav, onData]);
   // 200 labelled places means 200 floating labels over the room. Stack neighbours of the same kind into one pin
   // ("Bench ×6"); the palette and the routing still see every individual place.
-  const shown = useMemo(() => clusterPlaces(places ?? []), [places]);
+  // individual seats (id "seat-N") are searchable and routable but get no floating pin: 102 of them would bury the rest
+  const shown = useMemo(() => clusterPlaces((places ?? []).filter(p => !p.id.startsWith('seat-'))), [places]);
   // and only the pins near the visitor get a label: fourteen chips in a 10 m radius, not every desk in
   // the building. The map and the palette still list all 194.
   const [nearTick, setNearTick] = useState(0);
@@ -128,8 +131,12 @@ export function PlacesLayer({ engine, base, entered, onMap, onData, searchOpen, 
       .filter(x => x.d < 10)
       .sort((a, b) => a.d - b.d)
       .slice(0, 14)
-      .map(x => x.p);
-  }, [shown, nearTick]);
+      .map(x => x.p)
+      // the few seats right around the visitor get their own short label on the chair (tap it to route there)
+      .concat((places ?? []).filter(p => p.id.startsWith('seat-'))
+        .map(p => ({ p, d: Math.hypot((p.seat?.[0] ?? p.p[0]) - p0.x, (p.seat?.[2] ?? p.p[2]) - p0.z) })).filter(x => x.d < 2.6).sort((a, b) => a.d - b.d).slice(0, 6)
+        .map(({ p }) => ({ ...p, name: p.name.replace(/ \(Row (\d+), Seat \d+\)/, ' · Row $1'), p: p.seat ?? p.p })));
+  }, [shown, places, nearTick]);
   // while the dialog is open its spot gets a pin too, so the tag can be seen where it will land
   const preview = useMemo<Place[]>(() => draft ? [{ id: draft.place?.id ?? '__draft', name: draft.place?.name ?? 'New place', cat: draft.place?.cat ?? 'Things', p: draft.at }] : [], [draft]);
   const pins = useMemo(() => preview.length ? [...near, ...preview] : near, [near, preview]);
@@ -160,7 +167,12 @@ export function PlacesLayer({ engine, base, entered, onMap, onData, searchOpen, 
   const walkPath = useMemo<[number, number][] | null>(() => full && full.length > 1 ? full.map(q => [q.x, q.z] as [number, number]) : null, [full]);
   const otherFloor = !!(navs && destPlace && levelAt(engine.levels, destPlace.p[1]) !== engine.level);
   useEffect(() => { ov?.setRoute(path, 'ribbon', dest); }, [ov, path, dest]);
-  useEffect(() => { onMap({ path, pins: shown.map(p => ({ x: p.p[0], z: p.p[2], dest: p.id === dest })) }); }, [path, shown, dest, onMap]);
+  useEffect(() => {
+    const pins = shown.map(p => ({ x: p.p[0], z: p.p[2], dest: p.id === dest }));
+    // a seat has no pin of its own: its destination pin goes on the chair itself
+    if (destPlace && !shown.some(p => p.id === destPlace.id)) pins.push({ x: destPlace.seat?.[0] ?? destPlace.p[0], z: destPlace.seat?.[2] ?? destPlace.p[2], dest: true });
+    onMap({ path, pins });
+  }, [path, shown, dest, destPlace, onMap]);
   useEffect(() => { if (dest && places && !places.some(p => p.id === dest)) { setDest(null); setGuide(false); } }, [places, dest]);
 
   // a new destination: turn toward the route and look at the floor so it is in view
