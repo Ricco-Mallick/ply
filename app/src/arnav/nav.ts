@@ -4,7 +4,8 @@
    The route planner is consumed as a plain function `(from, to) => floor points | null` in twin metres, so it does
    not matter how the planner works inside (lab/places.ts Navigator today, a reworked one tomorrow). */
 import * as THREE from 'three';
-import { fitSimilarity, makeFit, resect, type Fit, type V2 } from './align';
+import { fitFromPoses, fitSimilarity, makeFit, resect, type Fit, type PoseMatch, type V2 } from './align';
+import { rankViews, type View } from './views';
 import { Backend, LiteBackend, SimBackend, XrBackend, type Mode } from './backends';
 import { RouteGraphics } from './graphics';
 import { guide, nearestOnRoute, type Guidance } from './guide';
@@ -35,7 +36,9 @@ const NEED = { xr: 3, sim: 3, lite: 3 } as const;
 
 export class ArNav {
   phase: Phase = 'starting'; backend: Backend; error = ''; warning = '';
-  ask: Target[] = []; spare: Target[] = []; pairs: Pair[] = []; fit: Fit | null = null; lockedBy: 'points' | 'sheet' | null = null;
+  ask: Target[] = []; spare: Target[] = []; pairs: Pair[] = []; fit: Fit | null = null; lockedBy: 'points' | 'sheet' | 'photo' | null = null;
+  /** lining up with a capture photo (the default when the twin has good ones) or by aiming at floor points */
+  lineUp: 'photo' | 'points' = 'points'; views: View[] = []; viewAt = 0; matches: (PoseMatch & { view: View })[] = [];
   lock: AnchorLock | null = null; arFloorY = 0;
   dest: NavPlace | null = null; route: V2[] | null = null; g: Guidance | null = null;
   me: V2 | null = null; meYaw = 0; private gfx: RouteGraphics; private listeners = new Set<() => void>();
@@ -51,6 +54,10 @@ export class ArNav {
     this.gfx = new RouteGraphics(this.backend.scene);
     this.level = this.baseLevel = data.floors ? data.startFloor ?? 0 : 0;
     this.planTargets();
+    // ranked inside the twin's own bounds (the room's points), not the walking grid's box, which can reach into a corridor
+    const bb = data.manifest.bounds;
+    this.views = rankViews(data.manifest.heldOut ?? [], bb ? { min: [bb.min[0], bb.min[2]], max: [bb.max[0], bb.max[2]] } : this.boxOf()).filter(v => v.score >= 2.5);
+    if (this.views.length) this.lineUp = 'photo';
     this.index = buildIndex(data.places.map(p => ({ id: p.id, name: p.name, cat: p.cat, ai: p.ai ? { cls: p.ai.cls } : null })));
   }
   on(f: () => void) { this.listeners.add(f); return () => { this.listeners.delete(f); }; }
@@ -136,7 +143,40 @@ export class ArNav {
     }
     this.lockedBy = 'points'; this.phase = this.dest ? 'go' : 'pick'; this.lastPlan = [1e9, 1e9]; this.emit();
   }
-  realign() { this.pairs = []; this.fit = null; this.floorRoute = null; this.camY0 = null; this.lockedBy = null; this.lock?.reset(); this.gfx.clearMarks(); this.gfx.setRoute([]); this.gfx.setDestination(null); this.phase = 'align'; this.emit(); }
+  /* ---------- line-up with a photo ---------- */
+  get view(): View | null { return this.views[this.viewAt] ?? null; }
+  /** the next photo, skipping ones already matched */
+  nextView() {
+    const n = this.views.length; if (n < 2) return;
+    for (let k = 1; k <= n; k++) { const i = (this.viewAt + k) % n; if (!this.matches.some(m => m.view === this.views[i]) || k === n) { this.viewAt = i; break; } }
+    this.warning = ''; this.emit();
+  }
+  usePoints() { this.lineUp = 'points'; this.warning = ''; this.emit(); }
+  usePhoto() { if (this.views.length) { this.lineUp = 'photo'; this.warning = ''; this.emit(); } }
+  /** "It matches": the live picture sits on the photo, so the phone stands where the photo was taken, facing its way. */
+  matchPhoto(adj: { dYaw?: number; forward?: number } = {}) {
+    const v = this.view, b = this.backend; if (!v) return;
+    if (!b.pos || b.tracking === 'lost') { this.warning = 'The phone has lost track of the room. Move it slowly until the camera settles, then match again.'; this.emit(); return; }
+    const ar: V2 = b instanceof LiteBackend ? b.at : [b.pos.x, b.pos.z];
+    // the person dragged the photo `dYaw` to the right to fit it (the phone looks that much left of the photo) and
+    // enlarged it to fit (the phone stands `forward` metres ahead of where the photo was taken)
+    const dYaw = adj.dYaw ?? 0, fw = adj.forward ?? 0, twin: V2 = [v.x - Math.sin(v.yaw) * fw, v.z - Math.cos(v.yaw) * fw];
+    this.matches = this.matches.filter(m => m.view !== v).concat({ ar, arYaw: b.yaw - dYaw, twin, twinYaw: v.yaw, view: v });
+    const f = fitFromPoses(this.matches); if (!f) return;
+    this.fit = f; this.lockedBy = 'photo';
+    // the floor: under the ring if it points at the floor now, else the tracker's own floor
+    const hit = b.hit, drop = hit && b.pos ? b.pos.y - hit.y : 0;
+    this.arFloorY = this.mode === 'xr' && hit && drop > .8 && drop < 2.2 ? hit.y : b.floorY;
+    this.anchorFloor(this.floors ? this.floors[this.level].floorY : 0);
+    const worst = Math.max(...f.residuals);
+    this.warning = this.matches.length > 1 && (worst > .5 || f.turnDeg > 8)
+      ? `The two photos disagree by ${Math.round(worst * 100)} cm and ${Math.round(f.turnDeg)}°. Match the newest one again, standing exactly where it was taken.` : '';
+    this.phase = this.dest ? 'go' : 'pick'; this.lastPlan = [1e9, 1e9]; this.emit();
+  }
+  /** After lining up: match one more photo to check and tighten the fit, keeping the first. */
+  checkWithPhoto() { if (this.views.length < 2) return; this.lineUp = 'photo'; this.nextView(); this.phase = 'align'; this.emit(); }
+
+  realign() { this.matches = []; this.lineUp = this.views.length ? 'photo' : 'points'; this.pairs = []; this.fit = null; this.floorRoute = null; this.camY0 = null; this.lockedBy = null; this.lock?.reset(); this.gfx.clearMarks(); this.gfx.setRoute([]); this.gfx.setDestination(null); this.phase = 'align'; this.emit(); }
   private boxOf(): { min: V2; max: V2 } {
     const g = this.grid; if (g) { const m = g.meta; return { min: [m.origin[0], m.origin[1]], max: [m.origin[0] + m.width * m.cell, m.origin[1] + m.height * m.cell] }; }
     const b = this.data.manifest.bounds; return b ? { min: [b.min[0], b.min[2]], max: [b.max[0], b.max[2]] } : { min: [-10, -10], max: [10, 10] };

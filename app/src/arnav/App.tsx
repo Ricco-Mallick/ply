@@ -3,11 +3,12 @@ import { useAnnnimate } from '../vendor/annnimate';
 import { Cloud } from '../shared/Cloud';
 /* The AR navigation page (/ply/nav.html?scene=...&to=...): pick how to run, allow the camera, line up, search a place,
    follow the line. Every failure says what to do next, and Rehearsal always works, so a demo never dead-ends. */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as RPE } from 'react';
 import { capabilities, SimBackend, type Caps, type Mode } from './backends';
 import { ArNav, type NavData, type NavPlace } from './nav';
 import { loadNavData } from './load';
 import { MiniMap } from './MiniMap';
+import { photoOnScreen } from './views';
 
 const Q = new URLSearchParams(location.search);
 const BASE = import.meta.env.BASE_URL;
@@ -92,12 +93,13 @@ function Live({ nav, onLeave }: { nav: ArNav; onLeave: () => void }) {
   return (
     <>
       <div className="an-top">
-        <span className="an-pill mono">{MODES[nav.mode].name}{nav.fit ? ` · lined up${nav.lockedBy === 'sheet' ? ' to sheet' : nav.fit.rms ? ` ±${nav.mode === 'lite' ? `${nav.fit.rms.toFixed(0)}°` : `${Math.round(nav.fit.rms * 100)} cm`}` : ''}` : ''}</span>
+        <span className="an-pill mono">{MODES[nav.mode].name}{nav.fit ? ` · lined up${nav.lockedBy === 'sheet' ? ' to sheet' : nav.lockedBy === 'photo' ? ` to ${nav.matches.length > 1 ? `${nav.matches.length} photos` : 'a photo'}` : nav.fit.rms ? ` ±${nav.mode === 'lite' ? `${nav.fit.rms.toFixed(0)}°` : `${Math.round(nav.fit.rms * 100)} cm`}` : ''}` : ''}</span>
         <button className="an-x" onClick={onLeave} aria-label="Leave AR">×</button>
       </div>
       {sim && !sim.loaded && <div className="an-loading mono">{sim.progress >= 0 && <Cloud manifest={nav.data.manifest} base={nav.data.base} progress={sim.progress} />}{sim.progress < 0 ? 'The twin could not load' : `Loading twin ${Math.round(sim.progress * 100)}%`}</div>}
       {nav.phase === 'align' && nav.mode === 'lite' && <div className="an-cross" aria-hidden="true" />}
-      {nav.phase === 'align' && t && (
+      {nav.phase === 'align' && nav.lineUp === 'photo' && nav.view && <PhotoLineUp nav={nav} />}
+      {nav.phase === 'align' && nav.lineUp === 'points' && t && (
         <div className="an-card">
           <span className="mono">Line up · {nav.pairs.length + 1} of {nav.ask.length}</span>
           <b>{t.name}</b><span>{t.hint}{nav.mode === 'lite' ? ' Stand still while you aim at all three.' : ''}</span>
@@ -110,6 +112,7 @@ function Live({ nav, onLeave }: { nav: ArNav; onLeave: () => void }) {
             <button className="an-btn ghost" onClick={() => nav.skip()}>Can't see it</button>
             {nav.pairs.length > 0 && <button className="an-btn ghost" onClick={() => nav.undo()}>Undo</button>}
             {nav.canFinish && nav.pairs.length < nav.ask.length && <button className="an-btn ghost" onClick={() => nav.finish()}>Use {nav.pairs.length}</button>}
+            {nav.views.length > 0 && <button className="an-btn ghost" onClick={() => nav.usePhoto()}>Line up with a photo</button>}
           </div>
         </div>
       )}
@@ -139,12 +142,13 @@ function Live({ nav, onLeave }: { nav: ArNav; onLeave: () => void }) {
 
 function Pick({ nav }: { nav: ArNav }) {
   const [q, setQ] = useState('');
-  const hits = useMemo(() => nav.find(q, 8), [q, nav]);
+  // nothing typed: the landmarks (Stage, the exits, the rows), not the first eight chairs
+  const hits = useMemo(() => { const lm = nav.data.places.filter(p => p.id.startsWith('lm-')); return q.trim() ? nav.find(q, 8) : lm.length ? lm : nav.find('', 8); }, [q, nav]);
   return (
     <div className="an-card pick">
       <span className="mono">Lined up. Where to?</span>
       {nav.floors && <Floors nav={nav} label="You are on" />}
-      <input className="an-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search: blackboard, door, desk…" aria-label="Search places" />
+      <input className="an-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search: stage, doors, front row, seat 12…" aria-label="Search places" />
       {nav.warning && <p className="an-warn">{nav.warning}</p>}
       <div className="an-hits">
         {hits.map((p: NavPlace) => <button key={p.id} onClick={() => nav.go(p)}><b>{p.name}</b>{nav.floors && nav.floorOf(p) !== nav.level
@@ -152,8 +156,64 @@ function Pick({ nav }: { nav: ArNav }) {
           : nav.me && <span className="mono">{Math.hypot(p.p[0] - nav.me[0], p.p[2] - nav.me[1]).toFixed(1)} m</span>}</button>)}
         {!hits.length && <span className="an-muted">No place matches "{q}".</span>}
       </div>
-      <button className="an-btn ghost" onClick={() => nav.realign()}>Line up again</button>
+      <div className="an-row">
+        {nav.lockedBy === 'photo' && nav.views.length > nav.matches.length && <button className="an-btn ghost" onClick={() => nav.checkWithPhoto()}>Check with another photo</button>}
+        <button className="an-btn ghost" onClick={() => nav.realign()}>Line up again</button>
+      </div>
     </div>
+  );
+}
+
+/** Line up with a capture photo: the photo lies see-through over the camera at the camera's own size, so it sits
+    exactly on the room when the phone stands where it was taken and faces the same way. One tap does the rest. */
+function PhotoLineUp({ nav }: { nav: ArNav }) {
+  const v = nav.view!, b = nav.backend, url = new URL(v.image, nav.data.base).href;
+  const [see, setSee] = useState(true), [op, setOp] = useState(.5);
+  const [size, setSize] = useState<[number, number]>([innerWidth, innerHeight]);
+  useEffect(() => { const r = () => setSize([innerWidth, innerHeight]); addEventListener('resize', r); return () => removeEventListener('resize', r); }, []);
+  const L = photoOnScreen(v, size[0], size[1], b.fovY), checking = nav.matches.length > 0;
+  const lost = b.tracking === 'lost' || !b.pos;
+  // drag the photo onto the room (one finger) and pinch it to size (two): the phone need only stand near the spot
+  const [off, setOff] = useState({ dx: 0, dy: 0, s: 1 }); const pts = useRef(new Map<number, [number, number]>()), last = useRef<{ c: [number, number]; d: number } | null>(null);
+  useEffect(() => { setOff({ dx: 0, dy: 0, s: 1 }); }, [v]);
+  const pad = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = pad.current; if (!el) return; const stop = (e: Event) => e.preventDefault(); el.addEventListener('beforexrselect', stop); return () => el.removeEventListener('beforexrselect', stop); }, [see]);
+  const gesture = () => { const p = [...pts.current.values()]; if (!p.length) return null; const c: [number, number] = [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length]; return { c, d: p.length > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0 }; };
+  const down = (e: RPE) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); pts.current.set(e.pointerId, [e.clientX, e.clientY]); last.current = gesture(); };
+  const move = (e: RPE) => {
+    if (!pts.current.has(e.pointerId)) return; pts.current.set(e.pointerId, [e.clientX, e.clientY]); const g = gesture(), l = last.current; if (!g || !l) return;
+    setOff(o => ({ dx: o.dx + g.c[0] - l.c[0], dy: o.dy + g.c[1] - l.c[1], s: g.d && l.d ? Math.min(2.5, Math.max(.4, o.s * g.d / l.d)) : o.s })); last.current = g;
+  };
+  const up = (e: RPE) => { pts.current.delete(e.pointerId); last.current = gesture(); };
+  const F = size[1] / 2 / Math.tan(b.fovY / 2), depth = Math.min(6, Math.max(2, v.reach / 2));
+  const match = () => nav.matchPhoto({ dYaw: Math.atan2(off.dx, F), forward: depth * (1 - 1 / off.s) });
+  const moved = off.dx !== 0 || off.dy !== 0 || off.s !== 1;
+  return (
+    <>
+      {see && <img className="an-ghost" src={url} alt="" style={{ left: L.left, top: L.top, width: L.width, height: L.height, opacity: op, transform: `translate(${off.dx}px, ${off.dy}px) scale(${off.s})` }} />}
+      {see && <div ref={pad} className="an-drag" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />}
+      <div className="an-card photo">
+        <span className="mono">Line up · {checking ? 'check with a second photo' : 'one photo'}</span>
+        <div className="an-photo-row">
+          <MiniMap nav={nav} small />
+          <div className="an-col">
+            <b>Stand near the orange dot</b>
+            <span>Face the way it points, phone upright. Then <b className="inline">drag the photo</b> onto the room (pinch if it looks bigger or smaller) and tap <b className="inline">It matches</b>. Close is good enough.</span>
+          </div>
+        </div>
+        {see && <label className="an-op mono">See-through<input type="range" min=".15" max=".85" step=".05" value={op} onChange={e => setOp(+e.target.value)} /></label>}
+        {!see && <img className="an-thumb" src={url} alt="The photo to match" />}
+        {nav.warning && <p className="an-warn">{nav.warning}</p>}
+        <div className="an-row">
+          <button className="an-btn" onClick={match} disabled={lost}>{lost ? 'Finding the room…' : 'It matches'}</button>
+          {moved && <button className="an-btn ghost" onClick={() => setOff({ dx: 0, dy: 0, s: 1 })}>Reset photo</button>}
+          <button className="an-btn ghost" onClick={() => setSee(s => !s)}>{see ? 'Hide photo' : 'Show photo'}</button>
+          {nav.views.length > 1 && <button className="an-btn ghost" onClick={() => nav.nextView()}>Other photo</button>}
+          {checking ? <button className="an-btn ghost" onClick={() => { nav.phase = nav.dest ? 'go' : 'pick'; nav.emit(); }}>Skip</button>
+            : <button className="an-btn ghost" onClick={() => nav.usePoints()}>Use floor points</button>}
+        </div>
+      </div>
+    </>
   );
 }
 

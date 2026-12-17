@@ -38,6 +38,8 @@ export abstract class Backend {
   /** floor point under the centre ring (World AR and Rehearsal), phone space */
   hit: THREE.Vector3 | null = null;
   floorY = 0; tracking: 'ok' | 'limited' | 'lost' = 'lost';
+  /** how much the camera sees top to bottom (radians), for laying a photo over the live picture at the same size */
+  fovY = 60 * Math.PI / 180;
   onFrame: ((t: number) => void) | null = null; onEnd: (() => void) | null = null;
   abstract start(stage: HTMLElement, overlay: HTMLElement): Promise<void>;
   abstract stop(): void;
@@ -70,6 +72,7 @@ export class XrBackend extends Backend {
         const p = pose.transform.position, o = pose.transform.orientation;
         this.pos = new THREE.Vector3(p.x, p.y, p.z); this.yaw = yawOf(new THREE.Quaternion(o.x, o.y, o.z, o.w));
         this.tracking = pose.emulatedPosition ? 'limited' : 'ok'; this.onView?.(pose.views[0], !pose.emulatedPosition);
+        const P = pose.views[0]?.projectionMatrix; if (P && P[5] > 0) this.fovY = 2 * Math.atan(1 / P[5]);
       } else this.tracking = 'lost';
       this.onFrame?.(t / 1000);
       this.renderer.render(this.scene, this.camera);
@@ -134,6 +137,7 @@ export class LiteBackend extends Backend {
     const w = innerWidth, h = innerHeight; this.renderer.setSize(w, h); this.camera.aspect = w / h;
     const vw = this.video.videoWidth || 1280, vh = this.video.videoHeight || 720, f = Math.max(vw, vh) / 2 / Math.tan(32.5 * Math.PI / 180);
     const k = Math.max(w / vw, h / vh); this.camera.fov = 2 * Math.atan(h / 2 / (f * k)) * 180 / Math.PI; this.camera.updateProjectionMatrix();
+    this.fovY = this.camera.fov * Math.PI / 180;
   }
   /** Step counting: a step is a peak of the (gravity-included) acceleration's size, at most ~3 a second. */
   private motion(e: DeviceMotionEvent) {
@@ -173,7 +177,7 @@ export class SimBackend extends Backend {
   async start(stage: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' }); this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.domElement.className = 'an-canvas sim'; stage.appendChild(this.renderer.domElement);
-    this.scene.background = new THREE.Color('#0b0f18'); this.camera.fov = 62; this.camera.rotation.order = 'YXZ';
+    this.scene.background = new THREE.Color('#0b0f18'); this.camera.fov = 62; this.fovY = 62 * Math.PI / 180; this.camera.rotation.order = 'YXZ';
     this.scene.add(new SparkRenderer({ renderer: this.renderer }));
     const m = this.manifest, holder = new THREE.Group();
     holder.matrixAutoUpdate = false; holder.matrix.fromArray(arFromTwinMatrix(this.secret, this.twinFloorY, 0)); this.scene.add(holder);

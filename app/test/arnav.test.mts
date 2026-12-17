@@ -108,3 +108,61 @@ test('the floor follows the phone up the stairs, and a phone lowered to aim does
   assert.equal(floorFromHeight(F, 0, 1.4, 1.5, 1), 0);   // back down
   assert.equal(floorFromHeight([floor2(0, 0)], 0, 1.4, 9, 0), 0);  // one floor: nothing to follow
 });
+
+// --- line up with a photo: one match fixes turn and shift; two average; disagreement shows
+{
+  const { fitFromPoses } = await import('../src/arnav/align.ts');
+  const th = 2.2, truth = makeFit(Math.cos(th), Math.sin(th), -3.1, 4.4);   // rigid: the phone tracks in metres
+  const twinYawOf = (arYaw: number) => wrap(arYaw - th);
+  const shot = (q: V2, twinYaw: number) => ({ ar: truth.toAr(q), arYaw: wrap(twinYaw + th), twin: q, twinYaw });
+  const one = fitFromPoses([shot([1.7, -4], .4)])!;
+  near(one.c, truth.c, 1e-9); near(one.n, truth.n, 1e-9); near(one.tx, -3.1, 1e-9); near(one.tz, 4.4, 1e-9);
+  const p = one.toTwin(truth.toAr([-2, 3])); near(p[0], -2, 1e-9); near(p[1], 3, 1e-9);
+  near(wrap(1 - Math.atan2(one.n, one.c)), twinYawOf(1), 1e-9, 'twin heading');
+  // two matches, each 2 degrees and 10 cm off in opposite ways: the average lands close, and says how far they disagree
+  const a = shot([1.7, -4], .4), b = shot([-2.6, -3.9], 2.9);
+  a.arYaw += .035; b.arYaw -= .035; a.ar = [a.ar[0] + .1, a.ar[1]]; b.ar = [b.ar[0] - .1, b.ar[1]];
+  const two = fitFromPoses([a, b])!;
+  near(Math.atan2(two.n, two.c), th, .002, 'turn'); assert.ok(two.turnDeg > 1.5 && two.turnDeg < 2.5, `turnDeg ${two.turnDeg}`);
+  assert.ok(Math.max(...two.residuals) < .3, `residuals ${two.residuals}`);
+  assert.equal(fitFromPoses([]), null);
+}
+
+// --- which photos to line up with: a view across the room beats a close-up of a wall, and a photo from outside the room comes last
+{
+  const { forwardOf, rankViews, photoOnScreen } = await import('../src/arnav/views.ts');
+  const yawQ = (yaw: number, pitch = 0): [number, number, number, number] => {  // three.js YXZ euler (pitch, yaw, 0) as a quaternion
+    const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cp = Math.cos(pitch / 2), sp = Math.sin(pitch / 2);
+    return [sp * cy, cp * sy, -sp * sy, cp * cy];
+  };
+  const f = forwardOf(yawQ(0)); near(f[0], 0, 1e-12); near(f[2], -1, 1e-12);
+  const g = forwardOf(yawQ(Math.PI / 2)); near(g[0], -1, 1e-12, 'yaw 90 looks down -x');
+  near(forwardOf(yawQ(0, .3))[1], Math.sin(.3), 1e-12, 'pitch up');
+  const box = { min: [-5, -5] as V2, max: [5, 5] as V2 };
+  const P = (name: string, x: number, z: number, q: [number, number, number, number]) => ({ name, image: name, width: 1280, height: 720, fy: 540, position: [x, 1.5, z] as [number, number, number], quaternion: q });
+  const r = rankViews([P('wall', 0, -4.5, yawQ(0)), P('across', 0, 4.5, yawQ(0)), P('floor', 0, 4.5, yawQ(0, -1.2)), P('outside', 9, 0, yawQ(0))], box);
+  assert.deepEqual(r.map(v => v.name), ['across', 'wall', 'floor', 'outside']);
+  near(r[0].reach, 9.4, .11, 'reach'); near(r[0].yaw, 0, 1e-9); near(r[0].x, 0, 1e-9); near(r[0].z, 4.5, 1e-9);
+  // the photo is drawn at the camera's own focal length, centred
+  const L = photoOnScreen({ width: 1280, height: 720, fy: 540 }, 400, 800, 2 * Math.atan(400 / 600));
+  near(L.width, 1280 * 600 / 540, 1e-9); near(L.left + L.width / 2, 200, 1e-9); near(L.top + L.height / 2, 400, 1e-9);
+}
+console.log('photo line-up ok');
+
+// --- landmarks: a stage from the podium, exits by side, the rows, and no "front row" up on the stage
+{
+  const { landmarks } = await import('../src/arnav/landmarks.ts');
+  const pl = (id: string, cls: string, x: number, z: number) => ({ id, name: id, p: [x, 0, z] as [number, number, number], ai: { cls, conf: .9 } });
+  const P = [pl('podium', 'podium', -8, 0), pl('desk', 'desk', -9, 1), pl('panel chair', 'chair', -9, -1),
+    pl('d1', 'door', 8, 4.5), pl('d2', 'door', 8.5, 4.5), pl('d3', 'door', 8, -4.5)];
+  for (let x = -4; x <= 6; x += 2) for (let z = -3; z <= 3; z += 1) P.push(pl(`c${x},${z}`, 'chair', x, z));
+  const L = landmarks(P, { min: [-10, -5], max: [10, 5] }), by = (n: string) => L.find(l => l.name === n);
+  assert.ok(by('Stage'), 'stage'); near(by('Stage')!.p[0], -8, 1e-9);
+  // facing the stage (-x), +z is on the left: the two doors at z 4.5 are one exit, at the back left
+  assert.ok(by('Doors, back left') && by('Doors, back right'), L.map(l => l.name).join(' | '));
+  assert.equal(L.filter(l => l.cat === 'Exits').length, 2);
+  near(by('Front row seats')!.p[0], -4, 1e-9, 'front row is the audience, not the panel chair on stage'); near(by('Front row seats')!.p[2], 0, 1e-9);
+  near(by('Back row seats')!.p[0], 6, 1e-9);
+  assert.ok(L.every(l => l.id.startsWith('lm-')));
+}
+console.log('landmarks ok');
