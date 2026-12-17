@@ -3,52 +3,45 @@ import { gsap } from 'gsap';
 
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
+// Decorative text must also settle when the animation ticker is suspended.
+export function deadline(ms: number, finish: () => void) {
+  let settled = false;
+  const timer = window.setTimeout(clear, ms);
+  document.addEventListener('visibilitychange', clear);
+  reduced.addEventListener('change', clear);
+  function clear() {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', clear);
+    reduced.removeEventListener('change', clear);
+    finish();
+  }
+  return clear;
+}
+
 export function decode(el: HTMLElement) {
-  if (reduced.matches || el.childElementCount || !el.textContent) return;
+  if (document.hidden || reduced.matches || el.childElementCount || !el.textContent) return;
   const label = el.textContent;
   const copy = document.createElement('span');
   copy.ariaHidden = 'true';
   copy.className = 'cipher';
+  const start = performance.now();
+  function step() {
+    const resolved = (performance.now() - start) / 300 * label.length;
+    copy.textContent = label.replace(/[\da-z]/gi, (c, i) =>
+      i < resolved ? c : 'A#X49+0'[Math.floor(Math.random() * 7)],
+    );
+  }
+  step();
   el.append(copy);
   el.classList.add('decoding');
-  const step = { value: 0 };
-  const clear = () => {
+  const timer = window.setInterval(step, 38);
+  return deadline(320, () => {
+    clearInterval(timer);
     copy.remove();
     el.classList.remove('decoding');
-  };
-  return gsap.to(step, {
-    value: label.length,
-    duration: 0.55,
-    ease: 'none',
-    onUpdate() {
-      copy.textContent = label.replace(/[\da-z]/gi, (c, i) =>
-        i < step.value ? c : 'A#X49+0'[Math.floor(Math.random() * 7)],
-      );
-    },
-    onComplete: clear,
-    onInterrupt: clear,
   });
-}
-
-export function roll(el: HTMLElement, target: number) {
-  const from = Number(el.dataset.value ?? 0);
-  el.dataset.value = String(target);
-  el.textContent = String(target);
-  if (reduced.matches || target === from) return;
-  const reel = document.createElement('span');
-  reel.className = 'percent-reel';
-  reel.ariaHidden = 'true';
-  const steps = Math.min(10, Math.abs(target - from));
-  reel.textContent = Array.from({ length: steps + 1 }, (_, i) => Math.round(from + ((target - from) * i) / steps)).join(
-    '\n',
-  );
-  el.append(reel);
-  el.classList.add('rolling');
-  const clear = () => {
-    reel.remove();
-    el.classList.remove('rolling');
-  };
-  return gsap.to(reel, { y: -steps + 'em', duration: 0.32, ease: 'power2.out', onComplete: clear, onInterrupt: clear });
 }
 
 // React may unmount a dialog immediately. Animate an inert visual copy on exit.

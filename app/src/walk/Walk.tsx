@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
-import { Cloud, type Exit } from '../shared/Cloud';
+import { WalkGate, type Exit } from '../shared/Cloud';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { WalkEngine, type Mode } from './engine';
 import { loadManifest, type SceneManifest } from './scene';
@@ -76,7 +76,10 @@ export function Walk() {
   }, [engine?.state.loaded, manifest]);
 
   useEffect(() => {
-    const e = new WalkEngine(canvas.current!); setEngine(e); if (import.meta.env.DEV || new URLSearchParams(location.search).has('sync')) (window as any).__ply = e;  // ?sync=1: ab.html drives two viewers from one pose
+    let e: WalkEngine;
+    try { e = new WalkEngine(canvas.current!); }
+    catch { setLoadErr('Could not start the WebGL viewer'); return; }
+    setEngine(e); if (import.meta.env.DEV || new URLSearchParams(location.search).has('sync')) (window as any).__ply = e;  // ?sync=1: ab.html drives two viewers from one pose
     loadManifest().then(({ manifest, base }) => { setManifest(manifest); setBase(base); document.title = `${manifest.name} · Ply`; return e.load(manifest, base); }).catch(err => setLoadErr(err.message));
     return () => e.dispose();
   }, []);
@@ -96,9 +99,15 @@ export function Walk() {
     return id >= 0 ? r.rooms[id] : null;
   })();
   const exit = useRef<Exit>(null);
-  const finish = () => exit.current ? exit.current(() => setEntered(true)) : setEntered(true);
   const s = engine?.state; const err = loadErr ?? s?.error ?? null; const ready = !!s?.loaded;
-  const enter = () => { if (!ready || !engine) return; finish(); engine.lock(); };
+  const enter = () => {
+    if (!ready || !engine) return;
+    const { pos, yaw } = engine.state;
+    const done = () => setEntered(true);
+    if (exit.current) exit.current(done, { x: pos.x, y: pos.y + engine.eye, z: pos.z, yaw });
+    else done();
+    engine.lock();
+  };
 
   return (
     <>
@@ -187,21 +196,8 @@ export function Walk() {
       )}
       {engine && entered && roomHere && (rooms?.rooms.length ?? 0) > 1 && <div className="room-chip mono" role="status">{roomHere.name} · {roomHere.areaM2} m²</div>}
 
-      <div className={`gate ${entered ? 'gone' : ''}`}>
-        {!entered && manifest && base && !err && !s?.error && <Cloud manifest={manifest} base={base} progress={s?.progress ?? 0} ready={ready} exit={exit} />}
-        <div className="gate-inner">
-          <div className="wide eyebrow">Walkthrough</div>
-          <h1 key={manifest?.name}>{manifest?.name ?? 'Loading the space'}</h1>
-          {manifest?.notice && <p className="gate-notice">{manifest.notice.title && <b>{manifest.notice.title}. </b>}{manifest.notice.text}</p>}
-          {err ? <p className="err" role="alert">{err}. Check the scene link or try again.</p> : (
-            <>
-              <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((s?.progress ?? 0) * 100)} aria-label="Loading the space"><i style={{ transform: `scaleX(${s?.progress ?? 0})` }} /></div>
-              <p className="mono status">{ready ? 'Ready' : `Streaming splats · ${Math.round((s?.progress ?? 0) * 100)}%`}</p>
-              <button className="btn" disabled={!ready} onClick={enter}>{TOUCH ? 'Tap to explore' : 'Click to explore'}</button>
-            </>
-          )}
-        </div>
-      </div>
+      {!entered && <WalkGate manifest={manifest} base={base} progress={s?.progress ?? 0} ready={ready}
+        error={err} exit={exit} touch={TOUCH} enter={enter} />}
     </>
   );
 }

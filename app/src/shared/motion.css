@@ -44,7 +44,7 @@
   .ply-ring,.ply-dot {display:none}
 }
 [data-counter] { font-variant-numeric:tabular-nums; display:inline-block; }
-.js-motion :is(.decoding,.rolling) { position:relative; -webkit-text-fill-color:transparent; }
+.decoding,.js-motion .rolling { position:relative; -webkit-text-fill-color:transparent; }
 .cipher { padding:inherit; text-align:inherit; }
 .cipher,.reels { position:absolute; inset:0; -webkit-text-fill-color:currentColor; pointer-events:none; }
 .reels { display:flex; overflow:hidden; line-height:1; height:1em; margin-block:auto; justify-content:center; }

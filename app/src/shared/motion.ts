@@ -194,9 +194,10 @@ function transitions() {
   });
 }
 
-const heading = viewer ? '.gate:not(.gone) h1,[data-heading]' : page === 'capture' ? '.start-hero h1' : 'h1';
-const eyebrow = viewer ? '.gate:not(.gone) .eyebrow' : '.eyebrow,.toc-h,.an-brand,.sec.mono';
-const buttons = viewer ? '.gate .btn,.route-card .btn,.tag-dlg .btn,#place-go' : '.btn,.ghost,.cta-ghost,.cta .primary';
+// WalkGate owns its reveal, counters and exit, including cleanup on unmount.
+const heading = viewer ? '.gate:not(.gone,.walk-gate) h1,[data-heading]' : page === 'capture' ? '.start-hero h1' : 'h1';
+const eyebrow = viewer ? '.gate:not(.gone,.walk-gate) .eyebrow' : '.eyebrow,.toc-h,.an-brand,.sec.mono';
+const buttons = viewer ? '.gate:not(.walk-gate) .btn,.route-card .btn,.tag-dlg .btn,#place-go' : '.btn,.ghost,.cta-ghost,.cta .primary';
 const cards = '#demos .card,.an-mode';
 const reveal = '.cards .card,.choices .choice,.prose > :is(h2,h3,table,ul,ol,blockquote),.grid .card';
 const hooks = [
@@ -213,7 +214,7 @@ function setup(el: HTMLElement) {
   if (el.matches(heading)) headline(el);
   if (el.matches(eyebrow)) {
     decode(el);
-    el.addEventListener('pointerenter', () => decode(el));
+    if (!viewer) el.addEventListener('pointerenter', () => decode(el));
   }
   if (el.matches(buttons)) pointer(el, false);
   if (el.matches('[data-counter]')) {
