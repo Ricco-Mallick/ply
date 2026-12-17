@@ -1,0 +1,68 @@
+/* Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE. */
+:root {
+  --edge: max(16px, var(--safe-side));
+  --rail-top: calc(76px + var(--safe-top));
+  --rail-height: calc(100dvh - var(--rail-top) - 100px - var(--safe-bottom));
+}
+.bar { inset: calc(14px + var(--safe-top)) var(--edge) auto; z-index: 8; }
+.pill { min-height: 40px; font-family: var(--font-body); cursor: pointer; }
+.brand { font: 500 10px/1 var(--font-wide); letter-spacing: .15em; }
+.views button { font-weight: 600; }
+.views button.on, #measure.on, #measure-panel button.primary, .ps-foot .primary {
+  background: var(--action); border-color: transparent; color: var(--ink);
+}
+.pill:hover, .place-search:focus-within { border-color: var(--amber); }
+.views button:not(.on):hover, #outliner summary:hover { color: var(--amber); }
+.views button:focus-visible, .ps-i:focus-visible { outline-offset: -2px; }
+.place-search, #outliner, #panel { top: var(--rail-top); max-height: var(--rail-height); overflow: auto; }
+.place-search, #outliner, #panel, #measure-panel { box-shadow: var(--shadow); overflow-wrap: anywhere; }
+#panel { left: var(--edge); }
+#outliner { right: var(--edge); }
+.ps-in input, #measure-panel input { font-size: 16px; }
+.ps-in input::placeholder { color: var(--muted); }
+#status, #scale {
+  left: var(--edge); max-width: min(32vw, 360px); overflow-wrap: anywhere;
+  background: var(--glass); padding: 4px 8px; border-radius: 8px; pointer-events: none;
+}
+#status { bottom: calc(12px + var(--safe-bottom)); }
+#scale { bottom: calc(44px + var(--safe-bottom)); }
+#hint {
+  left: auto; right: var(--edge); transform: none; width: 56vw; text-align: center;
+  border-radius: 14px; bottom: calc(12px + var(--safe-bottom));
+}
+#measure-panel {
+  z-index: 7; bottom: calc(84px + var(--safe-bottom));
+  max-height: var(--rail-height); overflow: auto;
+}
+@media (max-width: 1000px) {
+  /* Leave the center of the scene clear between interactions. */
+  .ps-list { max-height: min(14dvh, 140px); }
+  .place-search { width: min(380px, calc(100% - 2 * var(--edge))); }
+  #panel, #outliner { top: auto; bottom: calc(92px + var(--safe-bottom)); max-height: min(32dvh, var(--rail-height)); }
+  body.measuring :is(#outliner, #panel) { display: none; }
+  #panel button, #measure-panel button, #outliner .item { min-height: 38px; }
+}
+@media (max-width: 680px) {
+  :root { --edge: max(10px, var(--safe-side)); --rail-top: calc(114px + var(--safe-top)); }
+  .bar { top: calc(8px + var(--safe-top)); gap: 6px; flex-wrap: wrap; justify-content: space-between; }
+  .pill { justify-content: center; flex: 1 1 auto; padding-inline: 8px; font-size: 12px; }
+  .brand { font-size: 9px; }
+  .views { width: 100%; gap: 2px; padding: 4px; }
+  .views button { flex: 1; padding: 9px 6px; }
+  #hint:not(.measure), body.measuring :is(#status, #scale), body:has(#panel:not([hidden])) #outliner { display: none; }
+  #hint, #status, #scale, #panel, #outliner { left: var(--edge); right: var(--edge); width: auto; max-width: none; }
+  #panel, #outliner { bottom: calc(78px + var(--safe-bottom)); }
+  #status, #scale { font-size: 10px; }
+  .ps-in kbd { display: none; }
+}
+@media (max-height: 500px) {
+  .place-search { left: var(--edge); transform: none; width: min(36vw, 300px); }
+  #outliner, #panel { bottom: calc(58px + var(--safe-bottom)); width: 32vw; right: var(--edge); left: auto; }
+  body:has(#panel:not([hidden])) #outliner, .ps-in kbd { display: none; }
+  #hint:not(.measure) { display: none; }
+  #status { max-width: calc(100vw - 2 * var(--edge)); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root { --glass: var(--ink); }
+  .pill, .views, #outliner, #panel, .place-search, #measure-panel, #hint { backdrop-filter: none; }
+}
