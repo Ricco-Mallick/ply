@@ -97,3 +97,11 @@ body {
   }
   .cap-hero { background: linear-gradient(#070b1400, #070b14d9 32%, #070b14d9 65%, transparent 85%); }
 }
+
+/* nothing on the guide may widen the page: long commands scroll inside their block, the phone's section chips scroll
+   inside their own row (a grid item's min-width is its content's otherwise) */
+.cap-body > * { min-width: 0; }
+.toc, .toc ol { max-width: 100%; min-width: 0; }
+.prose pre { max-width: 100%; overflow-x: auto; }
+.prose pre code { white-space: pre; display: block; padding: 12px 14px; }
+.prose code { overflow-wrap: anywhere; }

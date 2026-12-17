@@ -349,7 +349,7 @@ document.addEventListener('visibilitychange', () => { if (AC) document.hidden ? 
 /* ================= text scramble (Edolus TextScramble) ================= */
 const GLYPHS = '!<>-_\\/[]{}—=+*^?#________';
 function scramble(el, text, speed = 1) { if (RM) { el.textContent = text; return; } const q = [...text].map(ch => ({ ch, s: Math.floor(Math.random() * 24 / speed), e: 0, g: '' })); q.forEach(o => o.e = o.s + Math.floor(Math.random() * 30 / speed)); let f = 0;
-  cancelAnimationFrame(el._raf); const tick = () => { let out = '', done = 0; for (const o of q) { if (f >= o.e) { out += o.ch; done++; } else if (f >= o.s) { if (!o.g || Math.random() < .28) o.g = GLYPHS[Math.random() * GLYPHS.length | 0]; out += `<span style="opacity:.55">${o.g}</span>`; } else out += ' '; }
+  cancelAnimationFrame(el._raf); const t0 = performance.now(); const tick = () => { f = Math.max(f, Math.floor((performance.now() - t0) / 16.7)); let out = '', done = 0; for (const o of q) { if (f >= o.e) { out += o.ch; done++; } else if (f >= o.s) { if (!o.g || Math.random() < .28) o.g = GLYPHS[Math.random() * GLYPHS.length | 0]; out += `<span style="opacity:.55">${o.g}</span>`; } else out += ' '; }
     el.innerHTML = out; f++; if (done < q.length) el._raf = requestAnimationFrame(tick); }; tick(); }
 
 /* ================= DOM: chapters, HUD typewriter, anchors, search, ending ================= */
