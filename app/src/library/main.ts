@@ -57,6 +57,7 @@ app.innerHTML = `
 `;
 
 const DEMOS: { name: string; note: string; walk: string; model?: string }[] = [
+  { name: 'Namma Space auditorium (Round 3)', note: 'auditorium + stage + lobby + corridors in one twin · 8M splats on an H100 · fits the laser scans to 3.3–3.9 cm · 102 seats, 137 places · 28.3 dB', walk: './walk.html?scene=' + encodeURIComponent(`${API}/v1/scenes/namma-space-r3/scene.json`) },
   { name: 'Office (Round 2)', note: 'two levels + stairs · 892 of 1,464 frames placed · fits the laser scan to 1.3 cm · 71 places · 24.3 dB', walk: './walk.html?scene=' + encodeURIComponent(`${API}/v1/scenes/4e891b94-7a2d-42bc-8dce-9cff0ff68a61/scene.json`) },
   { name: 'Classroom block (Round 2)', note: '2 classrooms + corridor · 1,447 frames, all placed · 286 places · 23.4 dB', walk: './walk.html?scene=' + encodeURIComponent(`${API}/v1/scenes/6efa6bd0-2c3f-4370-8652-b22966cdcffc/scene.json`) },
   { name: 'Classroom', note: '10.5 × 6.3 m · 194 places · one pipeline version behind the current one', walk: './walk.html?scene=' + encodeURIComponent(`${API}/v1/scenes/hq-classroom-1/scene.json`) },
