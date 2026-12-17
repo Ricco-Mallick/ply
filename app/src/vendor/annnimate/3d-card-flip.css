@@ -1,0 +1,3 @@
+/* Ported from Annnimate "3D Card Flip" (annnimate.com), vendored via the Atlas library. */
+[data-anm-3d-card-flip] { position:relative; backface-visibility:hidden; }
+[data-anm-3d-card-flip-glare] { position:absolute; inset:0; border-radius:inherit; pointer-events:none; opacity:0; }

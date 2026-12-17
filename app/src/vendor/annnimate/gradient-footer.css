@@ -1,0 +1,7 @@
+/* Ported from Annnimate "Gradient Footer" (annnimate.com), vendored via the Atlas library. */
+[data-anm-gradient-footer] { position:relative; isolation:isolate; overflow:hidden; }
+[data-anm-gf-glow] { position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:radial-gradient(85% var(--gf-arch,95%) at 50% 100%, #2b4bd88c, transparent 66%), linear-gradient(to top,#1e3a8a66,transparent);
+  filter:blur(16px) saturate(1.05);
+}
+[data-anm-gf-wordmark] { display:inline-block; overflow:hidden; vertical-align:bottom; color:var(--amber); }

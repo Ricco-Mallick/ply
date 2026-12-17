@@ -40,7 +40,7 @@ export function TagPlace({ initial, at, taken, busy, error, onSave, onDelete, on
     onSave(normalisePlace({ id, name: clean, cat, p: at, ai: initial?.ai, pinned: initial?.pinned ?? true, info }, taken));
   };
   return (
-    <Glass className="tag-dlg" opts={{ radius: 20, shader: false }} role="dialog" aria-modal="false" aria-labelledby="tag-title">
+    <Glass data-anm-feature-dialog="" className="tag-dlg" opts={{ radius: 20, shader: false }} role="dialog" aria-modal="false" aria-labelledby="tag-title">
       <form onSubmit={e => { e.preventDefault(); submit(); }}>
         <div className="tag-h">
           <span className="wide eyebrow">{initial ? 'Edit place' : 'New place'}</span>
@@ -73,7 +73,7 @@ export function TagPlace({ initial, at, taken, busy, error, onSave, onDelete, on
         <p className="tag-at mono" id="tag-id">id <b>{id}</b> · floor {at[0].toFixed(2)}, {at[2].toFixed(2)} m{initial ? '' : ' · snapped to the nearest walkable spot'}</p>
         {error && <p className="tag-bad" role="alert">{error}</p>}
         <div className="tag-actions">
-          <button className="btn" type="submit" disabled={!valid || busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Save place'}</button>
+          <button className="btn" data-anm-background-fill-button="" type="submit" disabled={!valid || busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Save place'}</button>
           <button type="button" className="tag-plain" onClick={onCancel}>Cancel</button>
           {initial && (confirm
             ? <span className="tag-confirm">Delete it? <button type="button" className="tag-del on" onClick={() => onDelete(initial.id)} disabled={busy}>Delete</button><button type="button" className="tag-plain" onClick={() => setConfirm(false)}>Keep</button></span>

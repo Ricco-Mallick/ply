@@ -1,5 +1,6 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
-import { useEffect, useState } from 'react';
+import { useAnnnimate } from '../../vendor/annnimate';
+import { useEffect, useRef, useState } from 'react';
 import { Glass } from '../../shared/Glass';
 import { decideJob, getHealth, getJob, sceneUrl, type Health, type Job } from '../lib/backend';
 import { LiveTheatre } from './LiveTheatre';
@@ -45,11 +46,13 @@ export function Status({ jobId, onHome }: { jobId: string; onHome: () => void })
   const walk = `${BASE}walk.html?scene=${encodeURIComponent(sceneUrl(jobId))}`;
   const head = !job ? 'Checking…' : job.status === 'queued' ? 'Waiting for a GPU' : job.status === 'running' ? 'Building your twin' : job.status === 'review' ? 'Ready for your call' : job.status === 'done' ? 'Your twin is ready' : 'Processing failed';
 
+  const main = useRef<HTMLElement>(null);
+  useAnnnimate(main, head);
   return (
-    <main className={`status ${job?.status === 'running' || job?.status === 'review' || job?.status === 'done' ? 'wide-status' : ''}`}>
+    <main ref={main} className={`status ${job?.status === 'running' || job?.status === 'review' || job?.status === 'done' ? 'wide-status' : ''}`}>
       <header className="cap-top"><button className="back mono" onClick={onHome}>← Captures</button><span className="mono dim">Job {jobId.slice(0, 8)}</span></header>
-      <div className="wide eyebrow">{job?.name ?? 'Processing'}</div>
-      <h1>{head}</h1>
+      <div className="wide eyebrow" data-anm-text-shimmer-wave={job ? undefined : ""} data-anm-duration=".7">{job?.name ?? 'Processing'}</div>
+      <h1 data-anm-scroll-character-appear="" data-anm-stagger=".014">{head}</h1>
       {job?.status === 'queued' && <p className="lead">Number {job.queuePosition} in the queue. The GPU worker picks jobs up in order; you can close this page and come back with the link below.</p>}
       {job?.status === 'queued' && health && <p className={`gpu-chip mono ${health.workersOnline ? 'on' : health.workersStarting ? 'warm' : ''}`}><span aria-hidden="true" />{health.workersOnline ? `GPU worker online${health.workers.some(w => w.busy) ? ' · busy with another job' : ' · starting yours shortly'}` : health.workersStarting ? `GPU worker starting up · ${(health.workers.find(w => w.starting)?.starting ?? '').replace(/^installing/, 'setting up')}` : 'No GPU worker running right now · the job waits safely until one starts'}</p>}
       {job?.status === 'running' && <p className="lead">Started {ago(job.started_at ?? job.created_at)} ago.</p>}
@@ -62,9 +65,9 @@ export function Status({ jobId, onHome }: { jobId: string; onHome: () => void })
           {!!job.result.review.good.length && <ul className="review-good">{job.result.review.good.map(g => <li key={g}>{g}</li>)}</ul>}
           {!!job.result.review.risk.length && <ul className="review-risk">{job.result.review.risk.map(x => <li key={x}>{x}</li>)}</ul>}
           <div className="review-actions">
-            <a className="btn ghost" href={walk}>Walk it before deciding</a>
-            <button className="btn big" onClick={() => decide('approve').catch(e => setErr(e.message))}>Publish this twin</button>
-            <button className="btn ghost" onClick={() => decide('reject').catch(e => setErr(e.message))}>Send it back to the queue</button>
+            <a className="btn ghost" data-anm-circle-fill-button="" href={walk}>Walk it before deciding</a>
+            <button className="btn big" data-anm-background-fill-button="" onClick={() => decide('approve').catch(e => setErr(e.message))}>Publish this twin</button>
+            <button className="btn ghost" data-anm-circle-fill-button="" onClick={() => decide('reject').catch(e => setErr(e.message))}>Send it back to the queue</button>
           </div>
         </div>
       )}
@@ -88,8 +91,8 @@ export function Status({ jobId, onHome }: { jobId: string; onHome: () => void })
       {err && <p className="msg bad" role="alert">{err}. Retrying…</p>}
 
       <div className="actions">
-        <button className="btn ghost" onClick={() => navigator.clipboard?.writeText(link).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>{copied ? 'Link copied' : 'Copy status link'}</button>
-        {(job?.status === 'done' || job?.status === 'review') && <a className="btn big" href={walk}>Open walkthrough</a>}
+        <button className="btn ghost" data-anm-circle-fill-button="" onClick={() => navigator.clipboard?.writeText(link).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>{copied ? 'Link copied' : 'Copy status link'}</button>
+        {(job?.status === 'done' || job?.status === 'review') && <a className="btn big" data-anm-background-fill-button="" href={walk}>Open walkthrough</a>}
       </div>
     </main>
   );

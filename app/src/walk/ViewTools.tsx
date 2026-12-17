@@ -92,7 +92,7 @@ export function CropPanel({ engine, api, onClose }: { engine: WalkEngine; api: P
   });
   const isFull = box.min.every((v, k) => v <= full.min[k] + .01) && box.max.every((v, k) => v >= full.max[k] - .01);
   return (
-    <Glass className="tag-dlg crop-dlg" opts={{ radius: 20, shader: false }} role="dialog" aria-labelledby="crop-title">
+    <Glass data-anm-feature-dialog="" className="tag-dlg crop-dlg" opts={{ radius: 20, shader: false }} role="dialog" aria-labelledby="crop-title">
       <div className="tag-h"><span className="wide eyebrow">Crop the twin</span><button type="button" className="rc-x" onClick={cancel} aria-label="Close">×</button></div>
       <h2 id="crop-title">Hide what is outside the room</h2>
       <p className="tag-lead">Drag the handles in until the fuzz outside the walls and the street through the windows disappear. Saved crops apply for everyone who opens this twin.</p>

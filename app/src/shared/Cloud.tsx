@@ -4,7 +4,8 @@ import { gsap } from 'gsap';
 import { SplitText } from 'gsap/SplitText';
 import type { SceneManifest } from '../walk/scene';
 import { drawRoom, prepareRoom, type CloudState } from './pointcloud-loader';
-import { deadline, decode, reduced } from './digits';
+import { deadline, reduced } from './digits';
+import { init as scramble } from '../vendor/annnimate/text-scramble';
 import './cloud.css';
 
 export type Exit = (done: () => void, target?: CloudState['target']) => void;
@@ -105,8 +106,9 @@ const Digits = memo(function Digits({ value }: { value: number }) {
 
 function Label({ text }: { text: string }) {
   const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => decode(ref.current!), [text]);
-  return <span ref={ref}>{text}</span>;
+  useLayoutEffect(() => scramble(ref.current!), [text]);
+  return <span ref={ref} data-anm-text-scramble="" data-anm-trigger="load"
+    data-anm-charset="uppercase" data-anm-duration=".22" data-anm-stagger=".008">{text}</span>;
 }
 
 function SceneTitle({ name }: { name?: string }) {

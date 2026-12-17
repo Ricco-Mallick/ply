@@ -99,7 +99,7 @@ main h1 em { font-style: italic; color: var(--amber); }
 /* tutorial */
 .tut { min-height: 100svh; display: flex; flex-direction: column; justify-content: center; gap: 18px; max-width: 520px; }
 .skip { position: absolute; top: 18px; top: calc(18px + env(safe-area-inset-top, 0px)); right: 20px; background: none; border: 0; color: var(--muted); padding: 10px; }
-.tut-card { border-radius: 26px; padding: 26px 24px 28px; animation: cardin .45s var(--ease-out); }
+.tut-card { border-radius: 26px; padding: 26px 24px 28px; }
 @keyframes cardin { from { opacity: 0; transform: translateY(14px) scale(.98); } }
 .tut-art { color: var(--fg); margin-bottom: 18px; } .tut-art svg { width: 100%; max-width: 280px; height: auto; display: block; }
 .tut-card h2 { font: 400 clamp(32px, 7vw, 44px)/1 var(--font-display); margin: 10px 0 12px; }

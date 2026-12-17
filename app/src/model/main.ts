@@ -2,6 +2,7 @@
 /* The semantic viewer: a captured room rebuilt as editable Three.js geometry rather than splats.
    Walk it, look at it like a dollhouse, read the plan, wire it up, pick any object and change it — then take the
    scene out as GLB. The splat twin stays the photoreal layer; this is the one you can measure and modify. */
+import { init as animateCount } from '../vendor/annnimate/counter';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
@@ -24,14 +25,17 @@ const lidarUrl = params.get('lidar');   // a coloured point cloud (PLY) to look 
 type View = 'walk' | 'doll' | 'plan';
 const el = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const canvas = el<HTMLCanvasElement>('#stage');
+let stopStatus: (() => void) | undefined, stopOutliner: (() => void) | undefined;
 const show = (text: string) => {
+  stopStatus?.();
   const status = el('#status');
   const match = /(\d+) objects$/.exec(text);
   if (!match) { status.textContent = text; return; }
   const count = document.createElement('span');
-  count.dataset.counter = '';
+  count.dataset.anmCounter = ''; count.dataset.anmMode = 'count';  // odometer digits don't line up in these small mono labels
   count.textContent = match[1];
   status.replaceChildren(text.slice(0, match.index), count, ' objects');
+  stopStatus = animateCount(count);
 };
 const fmt = (n: number) => `${n.toFixed(2)} m`;
 const cell = (tag: string, text: string) => { const e = document.createElement(tag); e.textContent = text; return e; };   // object names come from shell.json: text, never HTML
@@ -665,9 +669,11 @@ function buildOutliner(s: Shell) {
     list.appendChild(row);
   }
   const count = document.createElement('span');
-  count.dataset.counter = '';
+  count.dataset.anmCounter = ''; count.dataset.anmMode = 'count';  // odometer digits don't line up in these small mono labels
   count.textContent = String(drawable(s).length);
+  stopOutliner?.();
   el('#outliner-count').replaceChildren(count);
+  stopOutliner = animateCount(count);
 }
 
 function refreshOutliner() {

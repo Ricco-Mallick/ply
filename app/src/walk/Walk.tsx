@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
+import { annnimateRef, useAnnnimate } from '../vendor/annnimate';
 import { WalkGate, type Exit } from '../shared/Cloud';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { WalkEngine, type Mode } from './engine';
@@ -32,6 +33,8 @@ function useEngine(engine: WalkEngine | null) {
 }
 
 export function Walk() {
+  const toolbar = useRef<HTMLElement>(null);
+  useAnnnimate(toolbar);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [engine, setEngine] = useState<WalkEngine | null>(null);
   const [manifest, setManifest] = useState<SceneManifest | null>(null);
@@ -113,7 +116,7 @@ export function Walk() {
     <>
       <canvas ref={canvas} className="stage" aria-label={manifest ? `3D walkthrough of ${manifest.name}` : '3D walkthrough'} />
 
-      <header className={`top ${entered ? '' : 'pre'}`}>
+      <header ref={toolbar} data-anm-tooltip="" data-anm-placement="bottom" className={`top ${entered ? '' : 'pre'}`}>
         <Glass as="a" href={BASE} className="brand pill" opts={{ shader: false, press: true }}><span className="mark" aria-hidden="true" />PLY<span className="scene-name">{manifest?.name ?? 'Loading'}</span></Glass>
         <Glass as="button" className="search-pill pill" aria-label="Search places" opts={{ shader: false, press: true }} onClick={() => { document.exitPointerLock?.(); setSearchOpen(true); }}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
@@ -122,8 +125,8 @@ export function Walk() {
         <div className="top-right">
           {entered && <Glass as="button" className={`tour-btn pill tag-btn ${tagMode ? 'on' : ''}`} opts={{ shader: false, press: true }}
             aria-pressed={tagMode} aria-label="Tag a place" title="Add a place to this twin: pick the spot on the splat (T)" onClick={() => { document.exitPointerLock?.(); setSearchOpen(false); setTagMode(v => !v); }}>＋<span className="tag-btn-l"> Tag a place</span></Glass>}
-          <Glass className="seg pill" opts={{ shader: false }} role="radiogroup" aria-label="Movement mode">
-            {(['fly', 'walk'] as Mode[]).map(m => <button key={m} role="radio" aria-checked={s?.mode === m} className={s?.mode === m ? 'on' : ''} onClick={() => engine?.setMode(m)}>{m === 'fly' ? 'Free' : 'Walk'}</button>)}
+          <Glass className="seg pill" data-anm-morphing-tabs="" opts={{ shader: false }} role="radiogroup" aria-label="Movement mode">
+            {(['fly', 'walk'] as Mode[]).map(m => <button key={m} data-anm-mtab-tab="" role="radio" aria-checked={s?.mode === m} className={s?.mode === m ? 'on' : ''} onClick={() => engine?.setMode(m)}>{m === 'fly' ? 'Free' : 'Walk'}</button>)}
           </Glass>
           {tour && entered && <Glass as="button" className={`tour-btn pill ${tour.playing ? 'on' : ''}`} opts={{ shader: false, press: true }} onClick={() => { if (tour.playing) tour.stop(); else { setViews(false); document.exitPointerLock?.(); tour.play(); } }}>{tour.playing ? '■ Stop tour' : '▶ Tour'}</Glass>}
           {tour && entered && <div className="views-wrap"><Glass as="button" className="tour-btn pill" opts={{ shader: false, press: true }} aria-expanded={views} onClick={() => setViews(v => !v)}>Views</Glass>
@@ -152,8 +155,8 @@ export function Walk() {
             href={(() => { const q = new URLSearchParams(location.search).get('scene'); return `${BASE}nav.html${q ? `?scene=${encodeURIComponent(q)}` : ''}`; })()}>AR nav</Glass>}
           {entered && engine && <QualityControl engine={engine} />}
           {entered && <Glass as="button" className="tour-btn pill opt" opts={{ shader: false, press: true }} title="Display exposure: [ dimmer, ] brighter, \\ reset" aria-label={`Exposure ${Math.round(exposure * 100)} percent`} onClick={() => setExposure(e => e >= 1.55 ? .7 : +(e + .1).toFixed(2))}>☀ {Math.round(exposure * 100)}%</Glass>}
-          <Glass as="button" className="icon pill opt" opts={{ shader: false, press: true }} aria-label="Controls" aria-pressed={help} onClick={() => setHelp(h => !h)}>?</Glass>
-          <Glass as="button" className="icon pill opt" opts={{ shader: false, press: true }} aria-label="Fullscreen" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}>⤢</Glass>
+          <Glass as="button" className="icon pill opt" opts={{ shader: false, press: true }} aria-label="Controls" data-anm-tooltip-trigger="" data-anm-tooltip-content="Controls" data-anm-icon-button="" aria-pressed={help} onClick={() => setHelp(h => !h)}><span className="icon_button_wrap"><span data-anm-icon-button-icon="">?</span></span></Glass>
+          <Glass as="button" className="icon pill opt" opts={{ shader: false, press: true }} aria-label="Fullscreen" data-anm-tooltip-trigger="" data-anm-tooltip-content="Fullscreen" data-anm-icon-button="" onClick={() => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()}><span className="icon_button_wrap"><span data-anm-icon-button-icon="">⤢</span></span></Glass>
         </div>
       </header>
 
@@ -184,7 +187,7 @@ export function Walk() {
         snap={() => snapPhoto(engine)} onApi={setPlacesApi} />}
       {engine && entered && <ClickToMove engine={engine} enabled={!tagMode && !cropOpen && !cmpOpen && !tour?.playing} />}
       {engine && entered && cropOpen && <CropPanel engine={engine} api={placesApi} onClose={() => setCropOpen(false)} />}
-      {toast && <div className="toast mono" role="status">{toast}</div>}
+      {toast && <div ref={annnimateRef} data-anm-gooey-toast="" data-anm-position="top-center" className="toast mono" role="status">{toast}</div>}
       {engine && entered && locOpen && <LocationPanel api={placesApi} onClose={() => setLocOpen(false)} />}
       {engine && entered && cmpOpen && manifest?.heldOut?.length && <CompareView engine={engine} list={manifest.heldOut} onClose={() => setCmpOpen(false)} />}
       {engine && entered && <Minimap engine={engine} manifest={manifest} extras={{ ...mapX, rooms: rooms?.rooms }} />}

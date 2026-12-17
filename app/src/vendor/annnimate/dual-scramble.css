@@ -1,0 +1,4 @@
+/* Ported from Annnimate "Dual Scramble" (annnimate.com), vendored via the Atlas library. */
+[data-anm-dual-scramble-layer] { white-space: nowrap; }
+[data-anm-dual-scramble] .dual-scramble-color-1 { color: var(--amber); -webkit-text-fill-color: currentColor; }
+[data-anm-dual-scramble] .dual-scramble-color-2 { color: inherit; }

@@ -89,7 +89,7 @@ export function LocationPanel({ api, onClose }: { api: PlacesApi | null; onClose
   };
   const W = 360, H = 220;
   return (
-    <Glass className="tag-dlg loc-dlg" opts={{ radius: 20, shader: false }} role="dialog" aria-labelledby="loc-title">
+    <Glass data-anm-feature-dialog="" className="tag-dlg loc-dlg" opts={{ radius: 20, shader: false }} role="dialog" aria-labelledby="loc-title">
       <div className="tag-h"><span className="wide eyebrow">Where is this?</span><button type="button" className="rc-x" onClick={onClose} aria-label="Close">×</button></div>
       {loc && !edit ? <>
         <div className="loc-map" style={{ width: '100%', aspectRatio: `${W} / ${H}` }}>
@@ -121,7 +121,7 @@ export function LocationPanel({ api, onClose }: { api: PlacesApi | null; onClose
           </label>
           {err && <p className="tag-bad" role="alert">{err}</p>}
           <div className="tag-actions" style={{ marginTop: 10 }}>
-            <button className="btn" type="submit" disabled={!api || !text.trim()}>Save the pin</button>
+            <button className="btn" data-anm-background-fill-button="" type="submit" disabled={!api || !text.trim()}>Save the pin</button>
             {loc && <button type="button" className="tag-plain" onClick={() => save(null)}>Remove it</button>}
             <button type="button" className="tag-plain" onClick={() => loc ? setEdit(false) : onClose()}>Cancel</button>
           </div>

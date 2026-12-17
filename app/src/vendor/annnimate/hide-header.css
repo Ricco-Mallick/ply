@@ -1,0 +1,4 @@
+/* Ported from Annnimate "Hide Header" (annnimate.com), vendored via the Atlas library. */
+[data-anm-hide-header] { position:sticky; top:0; z-index:10; }
+[data-anm-hide-header].is-hidden:not(:focus-within) { transform:translateY(-110%); scale:.95; }
+[data-anm-hide-header]:focus-within { transition:none !important; }

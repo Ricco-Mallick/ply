@@ -29,10 +29,10 @@
     @media (max-width: 720px) { .fig iframe { height: 460px; } .wrap { padding-top: calc(40px + var(--safe-top)); } .cta a { flex: 1 1 100%; justify-content: center; } }
   </style>
 </head>
-<body data-motion="tutorial">
-  <main class="wrap">
-    <div class="eyebrow">Ply · capture tutorial</div>
-    <h1>Film it like you'd <em>mow a lawn.</em></h1>
+<body data-motion="tutorial" data-anm-circle-transition data-anm-custom-cursor>
+  <main class="wrap" data-anm-rising-cards>
+    <div class="eyebrow" data-anm-dual-scramble data-anm-chars="ABCDEFGH01234+/">Ply · capture tutorial</div>
+    <h1 data-anm-scroll-text-reveal data-anm-type="words">Film it like you'd <em>mow a lawn.</em></h1>
     <p class="lede">
       A reel mower cuts only while its wheels turn, and every pass has to lap the one before it — miss the overlap and a
       strip is left standing. A room is the same: walk slowly, hold the phone level, and let each pass overlap the last.
@@ -43,29 +43,29 @@
       <iframe src="/ply/figures/mower.html?v=2" title="Reel mower on a lawn, an isometric figure: move along the lawn to push a pass" loading="lazy"></iframe>
     </figure>
 
-    <div class="grid">
-      <div class="card">
+    <div class="grid" data-anm-rcd-stage>
+      <div class="card" data-anm-rcd-card>
         <h3>Slow, not clever</h3>
         <p>The reel only cuts while the wheels turn. In the capture, motion blur is what breaks frames — half your walking speed doubles the sharp frames the solver can use.</p>
       </div>
-      <div class="card">
+      <div class="card" data-anm-rcd-card>
         <h3>Overlap each pass</h3>
         <p>Lap the previous pass by about a third. The matcher needs shared views between passes to stitch them into one model; a gap becomes a hole you can see straight through.</p>
       </div>
-      <div class="card">
+      <div class="card" data-anm-rcd-card>
         <h3>Keep it level</h3>
         <p>Hold the phone upright and at the same height. The pipeline's scale comes from that height, so a bouncing hand makes the room the wrong size.</p>
       </div>
-      <div class="card">
+      <div class="card" data-anm-rcd-card>
         <h3>Corners last</h3>
         <p>Do the walls first, then step into each corner and turn slowly. Corners are where the model folds, and a fold is the one failure retraining cannot fix.</p>
       </div>
     </div>
 
     <div class="cta">
-      <a class="primary" href="/ply/capture.html">Start a capture</a>
-      <a class="ghost" href="/ply/guide.html">Read the full SOP</a>
-      <a class="ghost" href="/ply/walk.html">See a finished twin</a>
+      <a class="primary" data-anm-curve-fill-button href="/ply/capture.html">Start a capture</a>
+      <a class="ghost" data-anm-circle-fill-button href="/ply/guide.html">Read the full SOP</a>
+      <a class="ghost" data-anm-circle-fill-button href="/ply/walk.html">See a finished twin</a>
     </div>
 
     <footer>Figure built with the isometric kit in <code>app/figures</code> — rebuild with <code>node app/figures/build-mower.mjs</code>.</footer>

@@ -1,0 +1,5 @@
+/* Ported from Annnimate "Process List" (annnimate.com), vendored via the Atlas library. */
+[data-anm-process-list] { position:relative; }
+[data-anm-pls-rail] { pointer-events:none; position:absolute; inset:0 auto 0 0; width:2px; }
+[data-anm-pls-seg] { display:block; height:100%; transform-origin:top; background:var(--accent); transform:scaleY(0); }
+@media(max-width:900px) { [data-anm-pls-rail] { display:none; } }

@@ -1,0 +1,3 @@
+/* Ported from Annnimate "Feature Dialog" (annnimate.com), vendored via the Atlas library. */
+[data-anm-feature-dialog] { animation:none !important; }
+[data-anm-fdg-overlay] { backdrop-filter:blur(var(--fdg-blur,0px)); }

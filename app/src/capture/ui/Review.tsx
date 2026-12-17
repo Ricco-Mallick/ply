@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
+import { annnimateRef } from '../../vendor/annnimate';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Glass } from '../../shared/Glass';
 import { TIP, problemSpans, summarise } from '../lib/analyzer';
@@ -29,10 +30,10 @@ function ArReview({ capture, clip, sel, setSel, onMore, onRetake, onContinue, on
   const c = clip.ar!.coverage, tot = Math.max(1, c.voxels), g = c.green / tot, o = c.orange / tot, r = c.red / tot;
   const verdict = g > .55 && r < .2 ? VERDICT.good : g > .3 ? VERDICT.ok : VERDICT.recapture;
   return (
-    <main className="review">
+    <main ref={annnimateRef} className="review">
       <header className="cap-top"><button className="back mono" onClick={onHome}>← Captures</button><span className="mono dim">{capture.clips.length} part{capture.clips.length === 1 ? '' : 's'} · {fmtTime(capture.clips.reduce((a, k) => a + k.duration, 0))}</span></header>
-      <div className="wide eyebrow">Review · AR scan</div>
-      <h1>{verdict.t}</h1>
+      <div className="wide eyebrow" data-anm-text-scramble="" data-anm-duration=".35" data-anm-stagger=".012">Review · AR scan</div>
+      <h1 data-anm-scroll-character-appear="" data-anm-random="true">{verdict.t}</h1>
       <p className="lead">{verdict === VERDICT.good ? 'Most surfaces were seen from several angles. Ready to process.' : 'Some areas were only glimpsed (red). Another short scan over them will make the twin cleaner; scans are combined.'}</p>
       <Tabs capture={capture} sel={sel} setSel={setSel} />
       <div className="review-grid">
@@ -53,9 +54,9 @@ function ArReview({ capture, clip, sel, setSel, onMore, onRetake, onContinue, on
       </div>
       {check}
       <div className="actions">
-        <button className="btn ghost" onClick={() => onRetake(clip.id)}>Delete this scan</button>
-        <button className="btn ghost" onClick={onMore}>Scan another part</button>
-        <button className="btn big" onClick={onContinue}>{verdict === VERDICT.recapture ? 'Process anyway' : 'Continue'}</button>
+        <button className="btn ghost" data-anm-circle-fill-button="" onClick={() => onRetake(clip.id)}>Delete this scan</button>
+        <button className="btn ghost" data-anm-circle-fill-button="" onClick={onMore}>Scan another part</button>
+        <button className="btn big" data-anm-background-fill-button="" onClick={onContinue}>{verdict === VERDICT.recapture ? 'Process anyway' : 'Continue'}</button>
       </div>
     </main>
   );
@@ -69,10 +70,10 @@ function VideoReview({ capture, clip, sel, setSel, onMore, onRetake, onContinue,
   const all = useMemo(() => summarise(capture.clips.filter(k => !k.ar).flatMap(k => k.quality)), [capture]);
 
   return (
-    <main className="review">
+    <main ref={annnimateRef} className="review">
       <header className="cap-top"><button className="back mono" onClick={onHome}>← Captures</button><span className="mono dim">{capture.clips.length} clip{capture.clips.length === 1 ? '' : 's'} · {fmtTime(capture.clips.reduce((a, k) => a + k.duration, 0))}</span></header>
-      <div className="wide eyebrow">Review</div>
-      <h1>{VERDICT[sum.verdict].t}</h1>
+      <div className="wide eyebrow" data-anm-text-scramble="" data-anm-duration=".35" data-anm-stagger=".012">Review</div>
+      <h1 data-anm-scroll-character-appear="" data-anm-random="true">{VERDICT[sum.verdict].t}</h1>
       <p className="lead">{VERDICT[sum.verdict].d}</p>
 
       <Tabs capture={capture} sel={sel} setSel={setSel} />
@@ -112,9 +113,9 @@ function VideoReview({ capture, clip, sel, setSel, onMore, onRetake, onContinue,
 
       {check}
       <div className="actions">
-        <button className="btn ghost" onClick={() => onRetake(clip.id)}>Delete this clip</button>
-        <button className="btn ghost" onClick={onMore}>Record another part</button>
-        <button className="btn big" onClick={onContinue} disabled={!capture.clips.length}>{all.verdict === 'recapture' ? 'Process anyway' : 'Continue'}</button>
+        <button className="btn ghost" data-anm-circle-fill-button="" onClick={() => onRetake(clip.id)}>Delete this clip</button>
+        <button className="btn ghost" data-anm-circle-fill-button="" onClick={onMore}>Record another part</button>
+        <button className="btn big" data-anm-background-fill-button="" onClick={onContinue} disabled={!capture.clips.length}>{all.verdict === 'recapture' ? 'Process anyway' : 'Continue'}</button>
       </div>
     </main>
   );
@@ -129,10 +130,10 @@ function LidarReview({ capture, clip, sel, setSel, onMore, onRetake, onContinue,
     l.frames === 0 && 'The poses could not be read on this phone; the pipeline will still try.',
   ].filter(Boolean) as string[];
   return (
-    <main className="review">
+    <main ref={annnimateRef} className="review">
       <header className="cap-top"><button className="back mono" onClick={onHome}>← Captures</button><span className="mono dim">{capture.clips.length} clip{capture.clips.length === 1 ? '' : 's'} · {fmtTime(capture.clips.reduce((a, k) => a + k.duration, 0))}</span></header>
-      <div className="wide eyebrow">Review · iPhone LiDAR</div>
-      <h1>{problems.length ? 'Check this scan' : 'LiDAR scan ready'}</h1>
+      <div className="wide eyebrow" data-anm-text-scramble="" data-anm-duration=".35" data-anm-stagger=".012">Review · iPhone LiDAR</div>
+      <h1 data-anm-scroll-character-appear="" data-anm-random="true">{problems.length ? 'Check this scan' : 'LiDAR scan ready'}</h1>
       <p className="lead">{problems.length ? problems.join(' ') : 'Video, ARKit poses and depth are all in the zip. The twin gets real metres and a level floor from the phone\'s own tracking.'}</p>
       <Tabs capture={capture} sel={sel} setSel={setSel} />
       <div className="review-grid">
@@ -153,9 +154,9 @@ function LidarReview({ capture, clip, sel, setSel, onMore, onRetake, onContinue,
       </div>
       {check}
       <div className="actions">
-        <button className="btn ghost" onClick={() => onRetake(clip.id)}>Delete this scan</button>
-        <button className="btn ghost" onClick={onMore}>Add another scan</button>
-        <button className="btn big" onClick={onContinue}>Continue</button>
+        <button className="btn ghost" data-anm-circle-fill-button="" onClick={() => onRetake(clip.id)}>Delete this scan</button>
+        <button className="btn ghost" data-anm-circle-fill-button="" onClick={onMore}>Add another scan</button>
+        <button className="btn big" data-anm-background-fill-button="" onClick={onContinue}>Continue</button>
       </div>
     </main>
   );

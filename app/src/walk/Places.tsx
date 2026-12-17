@@ -315,19 +315,19 @@ export function PlacesLayer({ engine, base, entered, onMap, onData, searchOpen, 
         onEdit={id => { const p = list.find(x => x.id === id); if (p) openEditor(p); }} onTag={() => { setOpen(false); onTagMode(true); }} />}
       {draft && <TagPlace initial={draft.place} at={draft.at} taken={list.map(p => p.id)} busy={saving} error={tagErr}
         onSave={savePlace} onDelete={deletePlace} onCancel={() => { setDraft(null); setTagErr(null); }} snap={snap} />}
-      {cardPlace && !draft && <Glass className="route-card rc-palette info-card" opts={{ radius: 20, shader: false }} role="dialog" aria-labelledby="info-title">
+      {cardPlace && !draft && <Glass data-anm-feature-dialog="" className="route-card rc-palette info-card" opts={{ radius: 20, shader: false }} role="dialog" aria-labelledby="info-title">
         <div className="rc-h"><span className="wide eyebrow">{cardPlace.cat} · {dist(cardPlace).toFixed(1)} m away</span><button className="rc-x" onClick={() => setCard(null)} aria-label="Close">×</button></div>
         <h2 id="info-title">{cardPlace.name}</h2>
         {isPhoto(cardPlace.info?.photo) && <img className="info-photo" src={cardPlace.info!.photo} alt={`The view at ${cardPlace.name}`} />}
         {cardPlace.info?.note ? <p className="info-note">{cardPlace.info.note}</p> : !cardPlace.info?.photo && <p className="info-note dim">No notes yet. Edit the place to add a note, a link or a photo.</p>}
-        {safeLink(cardPlace.info?.link) && <a className="info-link" href={safeLink(cardPlace.info!.link)!} target="_blank" rel="noopener noreferrer">{new URL(safeLink(cardPlace.info!.link)!).hostname} ↗</a>}
+        {safeLink(cardPlace.info?.link) && <a className="info-link" data-anm-text-underline="" href={safeLink(cardPlace.info!.link)!} target="_blank" rel="noopener noreferrer">{new URL(safeLink(cardPlace.info!.link)!).hostname} ↗</a>}
         {cardPlace.ai && <p className="mono rc-m">AI found a {cardPlace.ai.cls} · {Math.round(cardPlace.ai.conf * 100)}%</p>}
         <div className="rc-a">
-          <button className="btn" onClick={() => { setDest(cardPlace.id); setGuide(false); setCard(null); }}>Route here</button>
+          <button className="btn" data-anm-background-fill-button="" onClick={() => { setDest(cardPlace.id); setGuide(false); setCard(null); }}>Route here</button>
           <button className="rc-edit" onClick={() => { setCard(null); openEditor(cardPlace); }}>Edit place</button>
         </div>
       </Glass>}
-      {auth && <Glass className="tag-dlg auth-dlg" opts={{ radius: 20, shader: false }} role="dialog" aria-labelledby="auth-title">
+      {auth && <Glass data-anm-feature-dialog="" className="tag-dlg auth-dlg" opts={{ radius: 20, shader: false }} role="dialog" aria-labelledby="auth-title">
         <form onSubmit={e => { e.preventDefault(); retrySave(); }}>
           <div className="tag-h"><span className="wide eyebrow">Save places</span><button type="button" className="rc-x" onClick={dismissAuth} aria-label="Close">×</button></div>
           <h2 id="auth-title">Team code</h2>
@@ -337,7 +337,7 @@ export function PlacesLayer({ engine, base, entered, onMap, onData, searchOpen, 
           </label>
           <p className="tag-bad" role="alert">{auth.detail}</p>
           <div className="tag-actions">
-            <button className="btn" type="submit" disabled={!code.trim() || saving}>{saving ? 'Saving…' : 'Save places'}</button>
+            <button className="btn" data-anm-background-fill-button="" type="submit" disabled={!code.trim() || saving}>{saving ? 'Saving…' : 'Save places'}</button>
             <button type="button" className="tag-plain" onClick={dismissAuth}>Not now</button>
           </div>
         </form>
@@ -350,13 +350,13 @@ export function PlacesLayer({ engine, base, entered, onMap, onData, searchOpen, 
           <button className="pn-x" onClick={() => setNote(null)} aria-label="Dismiss">×</button>
         </div>
       </div>}
-      {destPlace && !cardPlace && <Glass className="route-card rc-palette" opts={{ radius: 20, shader: false }}>
+      {destPlace && !cardPlace && <Glass data-anm-feature-dialog="" data-anm-detail-drawer="" className="route-card rc-palette" opts={{ radius: 20, shader: false }}>
         <div className="rc-h"><span className="wide eyebrow">Route</span><button className="rc-x" onClick={() => { setDest(null); setGuide(false); }} aria-label="End route">×</button></div>
         <h2>{destPlace.name}</h2>
-        {walkPath ? <p className="mono rc-m"><b>{L.toFixed(1)} m</b> · {Math.max(1, Math.round(L / 1.2))} s walk · {turns.length - 1} turn{turns.length === 2 ? '' : 's'}{otherFloor ? ` · by the stairs to ${engine.levels[levelAt(engine.levels, destPlace.p[1])]?.name}` : ''}</p> : <p className="mono rc-m bad">No walkable route from here</p>}
-        {walkPath && <ol className="rc-steps">{turns.map((t, i) => <li key={i}>{t.text}</li>)}</ol>}
+        {walkPath ? <p className="mono rc-m"><b><span data-anm-counter="" data-anm-duration=".55">{L.toFixed(1)}</span> m</b> · <span data-anm-counter="" data-anm-duration=".55">{Math.max(1, Math.round(L / 1.2))}</span> s walk · {turns.length - 1} turn{turns.length === 2 ? '' : 's'}{otherFloor ? ` · by the stairs to ${engine.levels[levelAt(engine.levels, destPlace.p[1])]?.name}` : ''}</p> : <p className="mono rc-m bad">No walkable route from here</p>}
+        {walkPath && <ol className="rc-steps" data-anm-dd-reveal-fade="">{turns.map((t, i) => <li key={i}>{t.text}</li>)}</ol>}
         <div className="rc-a">
-          {walkPath && <button className="btn" onClick={() => setGuide(g => !g)}>{guide ? 'Pause' : 'Take me there'}</button>}
+          {walkPath && <button className="btn" data-anm-background-fill-button="" onClick={() => setGuide(g => !g)}>{guide ? 'Pause' : 'Take me there'}</button>}
           <button className="rc-edit" onClick={() => openEditor(destPlace)}>Edit place</button>
         </div>
       </Glass>}

@@ -1,0 +1,5 @@
+.anm-layered { position: relative; -webkit-text-fill-color: transparent; }
+.anm-layered > .anm-layer {
+  position: absolute; inset: 0; padding: inherit; pointer-events: none; user-select: none;
+  -webkit-text-fill-color: currentColor;
+}

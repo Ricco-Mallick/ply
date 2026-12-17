@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
+import { annnimateRef } from '../../vendor/annnimate';
 import { useRef, useState } from 'react';
 import { Glass } from '../../shared/Glass';
 import { DEFAULT_SETTINGS, PRESETS, backendReady, pipelineArgs, saveToDevice, setTeamKey, teamKey, upload, type Settings } from '../lib/backend';
@@ -26,10 +27,10 @@ export function Submit({ capture, onRename, onBack, onQueued }: { capture: Captu
   };
 
   return (
-    <main className="submit">
+    <main ref={annnimateRef} className="submit">
       <header className="cap-top"><button className="back mono" onClick={onBack}>← Review</button><span className="mono dim">{capture.clips.length} clip{capture.clips.length === 1 ? '' : 's'} · {fmtTime(capture.clips.reduce((x, k) => x + k.duration, 0))} · {fmtBytes(size)}</span></header>
-      <div className="wide eyebrow">Process</div>
-      <h1>Make the twin</h1>
+      <div className="wide eyebrow" data-anm-text-scramble="" data-anm-duration=".35" data-anm-stagger=".012">Process</div>
+      <h1 data-anm-scroll-character-appear="" data-anm-random="true">Make the twin</h1>
 
       <label className="field"><span className="mono">Name this space</span><input value={capture.name} onChange={e => onRename(e.target.value)} placeholder="LHC · Floor 1" maxLength={60} /></label>
 
@@ -62,8 +63,8 @@ export function Submit({ capture, onRename, onBack, onQueued }: { capture: Captu
       {busy && <div className="upbar" role="progressbar" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100} aria-label={busy}><i style={{ transform: `scaleX(${pct})` }} /><span className="mono">{busy}{backendReady ? ` · ${Math.round(pct * 100)}%` : ''}</span></div>}
       {msg && <p className={`msg ${msg.ok ? 'ok' : 'bad'}`} role="status">{msg.t}</p>}
       <div className="actions">
-        {busy && backendReady && <button className="btn ghost" onClick={() => abort.current?.abort()}>Pause</button>}
-        <button className="btn big" onClick={go} disabled={!!busy || !capture.name.trim() || (backendReady && !key.trim())}>{backendReady ? 'Upload and process' : 'Save files to this phone'}</button>
+        {busy && backendReady && <button className="btn ghost" data-anm-circle-fill-button="" onClick={() => abort.current?.abort()}>Pause</button>}
+        <button className="btn big" data-anm-background-fill-button="" onClick={go} disabled={!!busy || !capture.name.trim() || (backendReady && !key.trim())}>{backendReady ? 'Upload and process' : 'Save files to this phone'}</button>
       </div>
     </main>
   );

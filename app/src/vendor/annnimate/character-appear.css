@@ -1,0 +1,2 @@
+/* Ported from Annnimate "Character Appear" (annnimate.com), vendored via the Atlas library. */
+[data-anm-scroll-character-appear] .split-char { display: inline-block; backface-visibility: hidden; }

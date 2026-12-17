@@ -97,17 +97,17 @@
   </style>
   <link rel="stylesheet" href="/src/model/model.css" />
 </head>
-<body data-motion="model">
+<body data-motion="model" data-anm-circle-transition>
   <canvas id="stage" aria-label="Editable Three.js model of a captured room"></canvas>
 
   <div class="bar">
     <a class="pill brand" href="/ply/index.html"><i></i>PLY · MODEL</a>
-    <button class="pill" id="export">Export GLB</button>
+    <button class="pill" id="export" data-anm-circle-fill-button>Export GLB</button>
     <button class="pill" id="measure" aria-pressed="false" title="Tap two points on the model, then type the real distance (M)">Measure</button>
-    <div class="views" role="group" aria-label="View">
-      <button data-view="walk" class="on">Walk</button>
-      <button data-view="doll">Dollhouse</button>
-      <button data-view="plan">Plan</button>
+    <div class="views" data-anm-morphing-tabs role="group" aria-label="View">
+      <button data-anm-mtab-tab data-view="walk" class="on">Walk</button>
+      <button data-anm-mtab-tab data-view="doll">Dollhouse</button>
+      <button data-anm-mtab-tab data-view="plan">Plan</button>
       <button data-mesh>Mesh</button>
     </div>
   </div>
@@ -119,11 +119,11 @@
       <kbd>/</kbd>
     </div>
     <div class="ps-list" id="place-list" role="listbox" aria-label="Places"></div>
-    <div class="ps-foot"><span class="ps-n" id="place-count"></span><button id="place-go" class="primary" type="button" disabled>Navigate →</button></div>
+    <div class="ps-foot"><span class="ps-n" id="place-count"></span><button id="place-go" data-anm-background-fill-button class="primary" type="button" disabled>Navigate →</button></div>
   </section>
 
   <aside id="outliner">
-    <h2><span data-heading>Objects</span> <span id="outliner-count">0</span></h2>
+    <h2><span data-anm-scroll-character-appear data-anm-stagger="0.014">Objects</span> <span id="outliner-count">0</span></h2>
     <div id="outliner-list"></div>
   </aside>
 

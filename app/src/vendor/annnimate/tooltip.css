@@ -1,0 +1,4 @@
+/* Ported from Annnimate "Tooltip" (annnimate.com), vendored via the Atlas library. */
+.tooltip_wrap { position:fixed; top:0; left:0; pointer-events:none; z-index:1000; max-width:min(260px,80vw);
+  padding:7px 12px; border-radius:10px; background:var(--ink); color:var(--fg); border:1px solid var(--line-2);
+  box-shadow:var(--shadow); font:500 12px/1.4 var(--font-body); }

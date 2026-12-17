@@ -1,4 +1,5 @@
 // Copyright (c) 2026 Ricco Marcelino. All rights reserved. Proprietary and confidential — see LICENSE.
+import { useAnnnimate } from '../vendor/annnimate';
 import { Cloud } from '../shared/Cloud';
 /* The AR navigation page (/ply/nav.html?scene=...&to=...): pick how to run, allow the camera, line up, search a place,
    follow the line. Every failure says what to do next, and Rehearsal always works, so a demo never dead-ends. */
@@ -63,16 +64,18 @@ export function App() {
 }
 
 function Intro({ data, loadErr, caps, best, ok, err, busy, onStart }: { data: NavData | null; loadErr: string; caps: Caps | null; best: Mode; ok: (m: Mode) => boolean; err: string; busy: boolean; onStart: (m: Mode) => void }) {
+  const intro = useRef<HTMLElement>(null);
+  useAnnnimate(intro);
   const order: Mode[] = [best, ...(['xr', 'lite', 'sim'] as Mode[]).filter(m => m !== best)];
   return (
-    <main className="an-intro">
-      <a className="an-brand mono" href={BASE}>PLY · AR navigation</a>
-      <h1>Find your way, on the camera.</h1>
+    <main ref={intro} className="an-intro">
+      <a className="an-brand mono" data-anm-text-scramble="" data-anm-trigger="load" data-anm-duration=".4" href={BASE}>PLY · AR navigation</a>
+      <h1 data-anm-cinematic-text="" data-anm-trigger="load" data-anm-split="words" data-anm-direction="alternate" data-anm-distance="20">Find your way, on the camera.</h1>
       <p className="an-muted">{loadErr ? `This twin could not load: ${loadErr}` : data ? <>Twin: <b>{data.manifest.name}</b> · {data.places.length} places{data.plan ? '' : ' · no walking grid, so no routes'}</> : 'Loading the twin…'}</p>
       {caps?.ios && !caps.xr && <p className="an-note">iPhone Safari has no WebXR AR, so iPhone runs Compass AR: turning is exact, walking is estimated from your steps.</p>}
       <div className="an-modes">
         {order.map(m => (
-          <button key={m} className={`an-mode ${m === best ? 'best' : ''}`} disabled={!data || busy || !ok(m)} onClick={() => onStart(m)}>
+          <button key={m} data-anm-3d-card-flip="" data-anm-scale="1.015" data-anm-max-tilt="8" className={`an-mode ${m === best ? 'best' : ''}`} disabled={!data || busy || !ok(m)} onClick={() => onStart(m)}>
             <span className="mono">{m === best ? 'Recommended' : ok(m) ? 'Also works' : 'Not on this device'}</span>
             <b>{MODES[m].name}</b><span>{MODES[m].line}</span><small>{MODES[m].needs}</small>
           </button>

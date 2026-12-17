@@ -1,0 +1,6 @@
+/* Ported from Annnimate "Background Fill Button" (annnimate.com), vendored via the Atlas library. */
+[data-anm-background-fill-button] { position:relative; overflow:hidden; isolation:isolate; backface-visibility:hidden; }
+[data-anm-background-fill-button="fill"] {
+  position:absolute; inset:0; pointer-events:none; z-index:-1; border-radius:inherit; background:var(--glow);
+  transform:translateY(100%);
+}

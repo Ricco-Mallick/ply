@@ -36,7 +36,7 @@ export function Palette({ places, pinned, dist, onPick, onClose, onEdit, onTag }
   useEffect(() => { const el = listRef.current?.querySelector('.pal-i.on'); el?.scrollIntoView({ block: 'nearest' }); }, [i, q, cat]);
   return (
     <div className="pal-wrap" onClick={onClose}>
-      <Glass className="pal" opts={{ radius: 22, shader: false }} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+      <Glass data-anm-feature-dialog="" className="pal" opts={{ radius: 22, shader: false }} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <div className="pal-in"><SearchIco /><input autoFocus placeholder="Search this space: desk, door, wc…" value={q} onChange={e => setQuery(e.target.value)}
           aria-label="Search places" onKeyDown={e => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setI(v => Math.min(rows.length - 1, v + 1)); }

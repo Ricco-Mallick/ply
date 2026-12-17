@@ -1,0 +1,12 @@
+/* Ported from Annnimate "Morphing Tabs" (annnimate.com), vendored via the Atlas library. */
+[data-anm-morphing-tabs] { position:relative; isolation:isolate; }
+[data-anm-morphing-tabs].mtab-ready > .mtab_pill {
+  position:absolute; pointer-events:none; z-index:1; border-radius:999px; background:var(--action);
+}
+[data-anm-morphing-tabs].mtab-ready button[data-anm-mtab-tab],
+[data-anm-morphing-tabs].mtab-ready button[data-anm-mtab-tab].on {
+  position:relative; z-index:2; background:transparent; color:var(--fg);
+}
+[data-anm-mtab-inv] { position:absolute; inset:0; display:grid; place-items:center; color:var(--ink);
+  clip-path:inset(0 var(--mtab-inv-right,100%) 0 var(--mtab-inv-left,0%)); pointer-events:none;
+}

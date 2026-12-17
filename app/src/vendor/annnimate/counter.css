@@ -1,0 +1,7 @@
+/* Ported from Annnimate "Counter" (annnimate.com), vendored via the Atlas library. */
+[data-anm-counter] { display:inline-block; font-variant-numeric:tabular-nums; }
+[data-anm-counter] .anm-layer { display:inline-flex; align-items:center; justify-content:flex-end; }
+[data-anm-counter-part="digits"] { display:inline-flex; align-items:center; }
+[data-anm-counter-part="digit-wrap"] { display:inline-block; overflow:hidden; height:1.2em; line-height:1.2; }
+[data-anm-counter-part="digit-roller"] { display:flex; flex-direction:column; will-change:transform; }
+[data-anm-counter-part="digit-roller"] span { display:block; height:1.2em; line-height:1.2; text-align:center; }

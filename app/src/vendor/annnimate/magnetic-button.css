@@ -1,0 +1,3 @@
+/* Ported from Annnimate "Magnetic Button" (annnimate.com), vendored via the Atlas library. */
+[data-anm-magnetic-button] { backface-visibility:hidden; perspective:1000px; }
+[data-anm-magnetic-text] { display:inline-block; backface-visibility:hidden; }
