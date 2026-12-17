@@ -20,7 +20,13 @@ export function MiniMap({ nav, small = false }: { nav: ArNav; small?: boolean })
     const P = (px: number, pz: number): [number, number] => [ox + (px - m.origin[0]) * k, oz + (pz - m.origin[1]) * k];
     x.clearRect(0, 0, S, S); x.imageSmoothingEnabled = false; if (floor) x.drawImage(floor, ox, oz, W * k, H * k);
     const dot = (p: [number, number], r: number, fill: string, ring = '') => { x.beginPath(); x.arc(p[0], p[1], r, 0, Math.PI * 2); x.fillStyle = fill; x.fill(); if (ring) { x.strokeStyle = ring; x.lineWidth = 2; x.stroke(); } };
-    if (nav.phase === 'align') {
+    const wedge = (p: [number, number], yaw: number, r: number, fill: string) => { const fx = -Math.sin(yaw), fz = -Math.cos(yaw), a = Math.atan2(fz, fx); x.beginPath(); x.moveTo(p[0], p[1]); x.arc(p[0], p[1], r, a - .5, a + .5); x.closePath(); x.fillStyle = fill; x.fill(); };
+    if (nav.phase === 'align' && nav.lineUp === 'photo' && nav.view) {
+      // the spot to stand on and the way to face, pulsing; photos already matched in blue
+      for (const m of nav.matches) dot(P(m.view.x, m.view.z), 4, '#5CE1E6');
+      const v = nav.view, p = P(v.x, v.z); wedge(p, v.yaw, 34, 'rgba(255,107,0,.35)');
+      dot(p, 7 + 2 * Math.sin(performance.now() / 200), '#FF6B00', '#fff');
+    } else if (nav.phase === 'align') {
       nav.ask.forEach((t, i) => dot(P(t.x, t.z), i === nav.pairs.length ? 7 + 2 * Math.sin(performance.now() / 200) : 4, i < nav.pairs.length ? '#5CE1E6' : i === nav.pairs.length ? '#FF6B00' : '#8892a6', i === nav.pairs.length ? '#fff' : ''));
     }
     for (const seg of nav.floorRoute ? routeOnFloor(nav.floorRoute, nav.level) : nav.route && nav.route.length > 1 ? [nav.route] : []) { x.beginPath(); seg.forEach((q, i) => { const p = P(q[0], q[1]); if (i) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.strokeStyle = '#FF6B00'; x.lineWidth = 3; x.lineJoin = 'round'; x.stroke(); }

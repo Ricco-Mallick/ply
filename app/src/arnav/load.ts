@@ -8,6 +8,7 @@ import { RADIUS } from '../walk/walker';
 import type { V2 } from './align';
 import type { NavData, NavPlace } from './nav';
 import type { NavFloor } from './floors';
+import { landmarks } from './landmarks';
 
 export async function loadNavData(): Promise<NavData> {
   const { manifest, base } = await loadManifest();
@@ -15,7 +16,11 @@ export async function loadNavData(): Promise<NavData> {
   let grid: OccupancyGrid | null = null;
   if (manifest.occupancy) { try { grid = (await OccupancyGrid.load(base, manifest.occupancy)).grid; } catch { grid = null; } }
   const read = await loadPlaces(base).catch(() => null);
-  const places: NavPlace[] = (read?.places ?? []).map(p => ({ id: p.id, name: p.name, cat: p.cat, p: p.p, pinned: p.pinned, ai: p.ai ? { cls: p.ai.cls, conf: p.ai.conf } : undefined }));
+  const found: NavPlace[] = (read?.places ?? []).map(p => ({ id: p.id, name: p.name, cat: p.cat, p: p.p, pinned: p.pinned, ai: p.ai ? { cls: p.ai.cls, conf: p.ai.conf } : undefined }));
+  // the places people ask for (Stage, Doors at the back, Front row) first, built from what the detector found
+  const b = manifest.bounds, box = b ? { min: [b.min[0], b.min[2]] as V2, max: [b.max[0], b.max[2]] as V2 }
+    : grid ? { min: [grid.meta.origin[0], grid.meta.origin[1]] as V2, max: [grid.meta.origin[0] + grid.meta.width * grid.meta.cell, grid.meta.origin[1] + grid.meta.height * grid.meta.cell] as V2 } : null;
+  const places: NavPlace[] = [...(box ? landmarks(found, box) : []), ...found];
   const nav = grid ? new Navigator(grid, RADIUS) : null;
   const plan = nav ? (from: V2, to: V2) => nav.route(from, to) : null;
   const free = nav ? (x: number, z: number): V2 | null => { const c = nav.nearestFree(x, z, nav.need(0, Math.SQRT1_2, 1)); return c ? nav.pos(c[0], c[1]) : null; } : null;

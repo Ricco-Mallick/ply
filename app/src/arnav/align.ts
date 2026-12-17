@@ -69,6 +69,25 @@ export function arFromTwinMatrix(f: Fit, twinFloorY: number, arFloorY: number): 
 export const wrap = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 export const yawTo = (from: V2, to: V2) => Math.atan2(-(to[0] - from[0]), -(to[1] - from[1]));
 
+/** One photo line-up: where the phone stood and which way it faced (phone space) when its live picture matched a
+    photo whose camera is known in the twin. */
+export interface PoseMatch { ar: V2; arYaw: number; twin: V2; twinYaw: number }
+
+/** Phone space to twin space from photo matches. Each match fixes the turn and the shift on its own; several are
+    averaged (the turn as a circular mean). Scale is held at 1: the twin is in metres and the phone tracks in metres.
+    `turnDeg` says how far the matches disagree on the turn, `residuals` how far on position. */
+export function fitFromPoses(m: PoseMatch[]): (Fit & { turnDeg: number }) | null {
+  if (!m.length) return null;
+  // twin heading = phone heading - phi (see ArNav.twinYaw), so each match says phi = arYaw - twinYaw
+  let sx = 0, sz = 0; const e = m.map(k => wrap(k.arYaw - k.twinYaw)); for (const a of e) { sx += Math.cos(a); sz += Math.sin(a); }
+  const phi = Math.atan2(sz, sx), c = Math.cos(phi), n = Math.sin(phi);
+  let tx = 0, tz = 0; for (const k of m) { tx += k.twin[0] - (c * k.ar[0] - n * k.ar[1]); tz += k.twin[1] - (n * k.ar[0] + c * k.ar[1]); }
+  tx /= m.length; tz /= m.length;
+  const f0 = makeFit(c, n, tx, tz);
+  const res = m.map(k => { const q = f0.toTwin(k.ar); return Math.hypot(q[0] - k.twin[0], q[1] - k.twin[1]); });
+  return { ...makeFit(c, n, tx, tz, res), turnDeg: Math.max(...e.map(a => Math.abs(wrap(a - phi)))) * 180 / Math.PI };
+}
+
 export interface Resection { pos: V2; offset: number; rms: number; residualsDeg: number[] }
 
 /** Three-point resection: where must the phone stand so that the measured device headings `yaws` (radians, any
