@@ -12,7 +12,7 @@
   --font-display: "Instrument Serif", Georgia, serif; --font-body: "Manrope", system-ui, sans-serif;
   --font-mono: "Space Mono", ui-monospace, monospace; --font-wide: "Unbounded", system-ui, sans-serif;
   --ease-out: cubic-bezier(.16, 1, .3, 1); --ease-io: cubic-bezier(.65, 0, .35, 1);
-  --lg-tint: rgba(10, 14, 20, .14); --lg-blur: 14px; --lg-edge: rgba(255, 255, 255, .16);
+  --lg-tint: rgba(11, 18, 32, .55); --lg-blur: 14px; --lg-edge: rgba(255, 255, 255, .16);
 }
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.6 var(--font-body); -webkit-font-smoothing: antialiased; }
@@ -40,3 +40,36 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.6 va
 @media (prefers-reduced-transparency: reduce) { .lg, .lg.has-gl { background: rgba(10, 14, 20, .8); backdrop-filter: none; -webkit-backdrop-filter: none; } .lg > .glass-gl { display: none; } }
 @media (prefers-contrast: more) { .lg, .lg.has-gl { background: rgba(10, 14, 20, .6); border-color: rgba(255, 255, 255, .5); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
+
+/* Isolate the two fixed layers below all page content, including opaque viewers.
+   Override the glow on body to tune a section without changing the palette. */
+:root {
+  --midnight: #17264b;
+  --corner: rgb(255 107 0 / .24);
+  --action: linear-gradient(115deg, var(--accent), var(--amber));
+  --surface: linear-gradient(150deg, #ffffff0e, transparent 70%), rgb(11 18 32 / .76);
+  --shadow: 0 12px 36px -16px #0009;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-side: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+}
+body { isolation: isolate; }
+body::before, body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -2;
+}
+body::before, .ply-backdrop {
+  background:
+    radial-gradient(ellipse 72% 80% at 100% 0%, var(--corner), transparent 75%),
+    radial-gradient(ellipse 90% 90% at 0% 35%, var(--midnight), transparent 78%),
+    linear-gradient(145deg, var(--ink), var(--bg) 78%);
+}
+body::after {
+  z-index: -1; opacity: .1; mix-blend-mode: overlay;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");
+}
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  body::after { display: none; }
+  :root { --surface: var(--ink); --line: #8895aa; }
+  body .lg, body .lg.has-gl { background: var(--ink); }
+  .lg > :is(.glass-spec, .glass-rim, .glass-gl) { display: none; }
+}

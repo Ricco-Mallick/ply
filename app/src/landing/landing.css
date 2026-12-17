@@ -14,7 +14,6 @@
   --h2-w:400; --h2-case:none; --h2-track:-.012em; --h2-scale:1.42; --h2-v:normal;
   --mono-track:.06em; --mono-size:11.5px;
   /* liquid glass (ported from the portfolio: glass-rect.js / glass-touch.js / site.css .glass-card) */
-  --lg-tint:rgba(10,14,20,.14); --lg-blur:14px; --lg-edge:rgba(255,255,255,.16);
   --ease-out:cubic-bezier(.16,1,.3,1); --ease-io:cubic-bezier(.65,0,.35,1);
 }
 html,body{height:100%}
