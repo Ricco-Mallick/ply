@@ -143,7 +143,6 @@ ${files.map(f => `- ${f}`).join('\n')}
 
 How to read them
 - scene.json: the twin's frame (metres, +y up, floor at floorY), bounds, spawn, and the names of the other files.
-- *.spz: the Gaussian splat (open it in SuperSplat, or any viewer that reads SPZ).
 - occupancy.png and occupancy.json: the walking grid seen from above (white free, black blocked, grey unknown),
   with its origin and cell size in metres.
 - places.json: tagged places with positions in the twin's frame, notes, links and photos.
@@ -161,7 +160,7 @@ export async function downloadPack(engine: WalkEngine, base: URL, name: string, 
   onToast('Packing the twin…');
   const raw = await (await fetch(base)).json().catch(() => ({} as any));
   files.push({ name: 'scene.json', data: enc.encode(JSON.stringify(raw, null, 1)) });
-  const want = new Set<string>([raw.splat?.file ?? 'scene.spz', raw.occupancy?.image, raw.occupancy?.meta, typeof raw.shell === 'string' ? raw.shell : null, raw.topview?.image,
+  const want = new Set<string>([raw.occupancy?.image, raw.occupancy?.meta, typeof raw.shell === 'string' ? raw.shell : null, raw.topview?.image,
     ...(Array.isArray(raw.heldOut) ? raw.heldOut.map((h: any) => h.image) : [])].filter((f): f is string => typeof f === 'string' && !f.includes('..') && !/^[a-z]+:/i.test(f)));
   let n = 0;
   for (const f of want) { await get(f); onToast(`Packing the twin… ${++n} of ${want.size}`); }

@@ -141,7 +141,8 @@ export function Walk() {
           {entered && !EMBED && (placesApi?.view?.location || !EMBED) && <Glass as="button" className={`tour-btn pill opt ${locOpen ? 'on' : ''}`} opts={{ shader: false, press: true }} aria-pressed={locOpen} title="Where is this? The building on a map" onClick={() => { document.exitPointerLock?.(); setLocOpen(v => !v); }}>📍 Where is this?</Glass>}
           {entered && engine && !EMBED && <Glass as="button" className={`tour-btn pill opt desk ${cropOpen ? 'on' : ''}`} opts={{ shader: false, press: true }} aria-pressed={cropOpen} title="Crop the twin: hide the fuzz outside the room" onClick={() => { document.exitPointerLock?.(); setTagMode(false); setCropOpen(v => !v); }}>Crop</Glass>}
           {entered && !EMBED && <Glass as="a" className="tour-btn pill opt" opts={{ shader: false, press: true }} href={`${BASE}library.html`} title="Every capture your team has run">Library</Glass>}
-            {entered && manifest && base && <Glass as="a" className="tour-btn pill desk" opts={{ shader: false, press: true }} title="Open this twin in the editor (SuperSplat)"
+            {/* the editor can export the splat, so only the team gets the button */}
+            {entered && manifest && base && !!localStorage.getItem('ply-team-key') && <Glass as="a" className="tour-btn pill desk" opts={{ shader: false, press: true }} title="Open this twin in the editor (SuperSplat)"
             target="_blank" rel="noopener"
             href={(() => {
               const at = manifest.start?.position, yw = manifest.start?.yaw ?? 0;

@@ -66,7 +66,7 @@ function cors(req: Request, env: Env) {
 
 type Role = 'app' | 'worker' | null;
 
-import { inviteBudget, resultsVisible } from './limits.ts';
+import { inviteBudget, resultsVisible, splatAllowed } from './limits.ts';
 import { summarize, summaryText } from './summary.ts';
 import { PAIR_PER_HOUR, PAIR_TTL_MS, machineKeyAllowed, machineName, machinePathAllowed, machineReadAllowed, normCode, pairCode, parseMachineAuth, randomHex, sha256hex, trimSpecs } from './machines.ts';
 
@@ -328,6 +328,7 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     // results are public only once a human has looked at them; a job still running is the operator's business
     const row = await env.DB.prepare('SELECT status FROM jobs WHERE id = ?').bind(m[1]).first() as any;
     if (!resultsVisible(row?.status, m[2], r !== 'worker')) return json({ error: 'this twin is not published yet' }, 403);
+    if (!splatAllowed(m[2], req.headers, env.ALLOWED_ORIGINS.split(','), !!r)) return json({ error: 'this 3D scan is not available for download' }, 403, NO_STORE);
     // live-index.json, scene.json and places.json are small and change while a job is fixed or a pin is moved
     const nocache = m[2] === 'live-index.json' || m[2] === 'scene.json' || m[2] === 'places.json';
     return serve(env, `scenes/${m[1]}/${m[2]}`, req, nocache ? 'no-store' : 'public, max-age=3600', ctx);
