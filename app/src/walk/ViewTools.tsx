@@ -64,7 +64,7 @@ export function ShareMenu({ engine, name, onToast, onPack }: { engine: WalkEngin
         {'share' in navigator && matchMedia('(pointer: coarse)').matches && <button role="menuitem" onClick={() => act('native')}>Send…<small>through the phone's share sheet</small></button>}
         <button role="menuitem" onClick={() => act('embed')}>Copy embed code<small>an iframe for a site or a slide</small></button>
         <button role="menuitem" onClick={() => act('image')}>Save a picture<small>this frame as a PNG</small></button>
-        {onPack && <button role="menuitem" onClick={() => { setOpen(false); onPack(); }}>Download the twin pack<small>splat, floor map, places and summary in one zip</small></button>}
+        {onPack && <button role="menuitem" onClick={() => { setOpen(false); onPack(); }}>Download the twin pack<small>floor map, places and summary in one zip</small></button>}
       </Glass>}
     </div>
   );
